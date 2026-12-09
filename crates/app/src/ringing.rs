@@ -1,11 +1,13 @@
 //! Timer takeover and alarm ringing (DEVELOPMENT.md section 7).
 //!
 //! Each tick decides which overlay is up, fills the `Ring` global and drives the sound.
-//! An alarm outranks a timer takeover; among timers, the one closest to finishing wins.
+//! An alarm outranks a timer takeover, which outranks the Leaf done takeover; among
+//! timers, the one closest to finishing wins.
 
 use crate::dashboard::DashController;
+use crate::leaf_task::LeafController;
 use crate::sound::{Pattern, Sound};
-use crate::{AlarmPhase, AppWindow, Overlay, Ring};
+use crate::{AlarmPhase, AppWindow, Leaf, Overlay, Ring};
 use chrono::{DateTime, Local, NaiveDateTime, Timelike, Utc};
 use clock_core::model::{countdown_label, time12, Alarm};
 use clock_core::Store;
@@ -44,6 +46,7 @@ struct Prefs {
 pub struct Ringer {
     store: Rc<Store>,
     dash: Rc<DashController>,
+    leaf: Rc<LeafController>,
     sound: RefCell<Sound>,
     active: RefCell<Option<Active>>,
     timer_id: Cell<Option<i64>>,
@@ -68,10 +71,16 @@ fn greeting(local: NaiveDateTime) -> &'static str {
 }
 
 impl Ringer {
-    pub fn install(ui: &AppWindow, store: Rc<Store>, dash: Rc<DashController>) -> Rc<Self> {
+    pub fn install(
+        ui: &AppWindow,
+        store: Rc<Store>,
+        dash: Rc<DashController>,
+        leaf: Rc<LeafController>,
+    ) -> Rc<Self> {
         let this = Rc::new(Self {
             store,
             dash,
+            leaf,
             sound: RefCell::new(Sound::new()),
             active: RefCell::new(None),
             timer_id: Cell::new(None),
@@ -296,6 +305,20 @@ impl Ringer {
             let over_for = t.ends_utc.map(|e| utc - e).unwrap_or_default();
             if t.is_finished(utc) && over_for.to_std().unwrap_or_default() < prefs.autostop {
                 sound = Some((Pattern::Timer, prefs.volume));
+            }
+        } else if let Some(since) = self.leaf.takeover_since() {
+            // Leaf charge done: waits behind an alarm or timer, but its auto-stop
+            // clock runs from Done. Chimes at full volume, even during night dimming.
+            if since.elapsed() >= prefs.autostop {
+                self.leaf.close_takeover();
+                ui.set_overlay(Overlay::None);
+            } else {
+                ui.set_overlay(Overlay::Leaf);
+                let mins = prefs.autostop.as_secs() / 60;
+                ui.global::<Leaf>().set_takeover_note(
+                    format!("CHIME PLAYING · STOPS ON ITS OWN AFTER {mins} MIN").into(),
+                );
+                sound = Some((Pattern::Chime, prefs.volume));
             }
         } else {
             ui.set_overlay(Overlay::None);

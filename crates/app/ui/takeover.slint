@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
-import { Ring, AlarmPhase } from "state.slint";
+import { Ring, AlarmPhase, Leaf } from "state.slint";
+import { ChargeBar } from "widgets/leaf-column.slint";
 
 // Large takeover button: 88 px tall.
 component BigButton inherits Rectangle {
@@ -237,6 +238,82 @@ export component AlarmTakeover inherits Rectangle {
                 text: "DASHBOARD →";
                 clicked => { Ring.alarm-close(); }
             }
+        }
+    }
+}
+
+// Leaf charge done: at the stop time, until CHARGER OFF or the auto-stop.
+// Pulses gently like the alarm, not with the timer's bright flash.
+export component LeafTakeover inherits Rectangle {
+    background: Ring.pulse ? Theme.panel : Theme.bg;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 28 * Theme.u;
+        padding: Theme.page-pad;
+
+        Label {
+            text: "LEAF · CHARGE DONE";
+            font-size: 22 * Theme.u;
+            letter-spacing: 4 * Theme.u;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: Leaf.takeover-pct;
+            accessible-role: text;
+            accessible-label: "Leaf charge done, " + Leaf.takeover-pct + ". Turn the charger off.";
+            font-family: Theme.mono;
+            font-size: 320 * Theme.u;
+            font-weight: 300;
+            color: Theme.accent-text;
+            horizontal-alignment: center;
+            height: 340 * Theme.u;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "TURN THE CHARGER OFF";
+            font-family: Theme.mono;
+            font-size: 56 * Theme.u;
+            font-weight: 500;
+            letter-spacing: 2 * Theme.u;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 16 * Theme.u;
+            Label { text: "\{Math.round(Leaf.start * 100)}%"; vertical-alignment: center; }
+            VerticalLayout {
+                alignment: center;
+                ChargeBar {
+                    width: 720 * Theme.u;
+                    height: 16 * Theme.u;
+                    start: Leaf.start;
+                    now: Leaf.now;
+                    target: Leaf.target;
+                }
+            }
+            Label { text: "\{Math.round(Leaf.target * 100)}%"; color: Theme.accent-text; vertical-alignment: center; }
+        }
+        Label {
+            text: Leaf.takeover-detail;
+            font-size: 16 * Theme.u;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: 12 * Theme.u; }
+        HorizontalLayout {
+            alignment: center;
+            BigButton {
+                text: "CHARGER OFF";
+                primary: true;
+                min-width: 420 * Theme.u;
+                clicked => { Leaf.charger-off(); }
+            }
+        }
+        Label {
+            text: Leaf.takeover-note;
+            horizontal-alignment: center;
         }
     }
 }

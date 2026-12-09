@@ -1,4 +1,4 @@
-//! Alarm and timer sounds through `cpal` (PipeWire via the ALSA plugin on Fedora).
+//! Alarm, timer and Leaf chime sounds through `cpal` (PipeWire via the ALSA plugin on Fedora).
 //!
 //! Tones are synthesized, so no sound files ship yet. The output stream is opened
 //! when a sound starts and closed when it stops, so the app holds no audio device
@@ -15,6 +15,8 @@ pub enum Pattern {
     Alarm,
     /// Three short beeps every second.
     Timer,
+    /// Soft two-note chime every 4 s (Leaf charge done).
+    Chime,
 }
 
 struct Shared {
@@ -141,6 +143,11 @@ fn synth(pattern: Pattern, t: f32) -> f32 {
                 .iter()
                 .map(|start| beep(p - start, 1046.5))
                 .sum()
+        }
+        Pattern::Chime => {
+            const SOFT: f32 = 0.6; // of the alarm's amplitude
+            let p = t % 4.0;
+            SOFT * (bell(p, 784.0) + if p >= 0.3 { bell(p - 0.3, 988.0) } else { 0.0 })
         }
     }
 }
