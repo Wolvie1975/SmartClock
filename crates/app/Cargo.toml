@@ -28,6 +28,7 @@ clock-core = { version = "0.1.0", path = "../clock-core" }
 cpal = "0.18.2"
 futures = "0.3.34"
 google = { version = "0.1.0", path = "../google" }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "hostname", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 news = { version = "0.1.0", path = "../news" }
 oo7 = "0.7.1"
 open = "5.4.5"

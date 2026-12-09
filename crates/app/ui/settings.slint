@@ -3,6 +3,7 @@ import { Label } from "widgets/label.slint";
 import { TextButton, Check } from "widgets/controls.slint";
 import { ClockDisplay } from "widgets/clock-faces.slint";
 import { Slider } from "std-widgets.slint";
+import { Leaf } from "state.slint";
 
 component ClockFaceOption inherits Rectangle {
     in property <string> face;
@@ -54,6 +55,43 @@ component ClockFaceOption inherits Rectangle {
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.choose(root.face); }
+    }
+}
+
+// Label column + text field, bound two-way to `value`.
+component SettingField inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <string> value;
+    in property <bool> password: false;
+    in property <string> placeholder;
+    callback edited();
+
+    spacing: 12 * Theme.u;
+    Label { width: 130 * Theme.u; text: root.label; color: Theme.muted; vertical-alignment: center; }
+    Rectangle {
+        min-height: 36 * Theme.u;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 4 * Theme.u;
+        input := TextInput {
+            x: 8 * Theme.u;
+            width: parent.width - 16 * Theme.u;
+            vertical-alignment: center;
+            input-type: root.password ? InputType.password : InputType.text;
+            text <=> root.value;
+            edited => { root.edited(); }
+            color: Theme.text;
+        }
+        Text {
+            visible: input.text == "" && root.placeholder != "";
+            x: 8 * Theme.u;
+            width: parent.width - 16 * Theme.u;
+            height: parent.height;
+            vertical-alignment: center;
+            text: root.placeholder;
+            color: Theme.muted;
+        }
     }
 }
 
@@ -253,6 +291,96 @@ export component SettingsScreen inherits Rectangle {
                 Label {
                     text: "Times use the 12-hour format, for example 10:00 PM.";
                     color: Theme.muted;
+                }
+            }
+        }
+
+        Rectangle {
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.panel;
+            border-radius: 8 * Theme.u;
+
+            VerticalLayout {
+                padding: 20 * Theme.u;
+                spacing: 12 * Theme.u;
+                Label { text: "LEAF CHARGING"; color: Theme.muted; }
+                Label {
+                    text: "Reads the charge set on My-Dashboard over Tailscale. Leave the URL empty to turn this off.";
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                SettingField {
+                    label: "DASHBOARD URL";
+                    placeholder: "http://my-dashboard:8080";
+                    value <=> Leaf.url;
+                    edited => { root.save-status = "UNSAVED CHANGES"; }
+                }
+                Label {
+                    text: "Email alerts use SMTP. For Gmail, make an app password under Google Account → Security → App passwords.";
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                SettingField {
+                    label: "SMTP HOST";
+                    value <=> Leaf.smtp-host;
+                    edited => { root.save-status = "UNSAVED CHANGES"; }
+                }
+                SettingField {
+                    label: "PORT";
+                    value <=> Leaf.smtp-port;
+                    edited => { root.save-status = "UNSAVED CHANGES"; }
+                }
+                SettingField {
+                    label: "USERNAME";
+                    value <=> Leaf.smtp-user;
+                    edited => { root.save-status = "UNSAVED CHANGES"; }
+                }
+                SettingField {
+                    label: "APP PASSWORD";
+                    password: true;
+                    value <=> Leaf.smtp-password;
+                    edited => { root.save-status = "UNSAVED CHANGES"; }
+                }
+                SettingField {
+                    label: "FROM";
+                    placeholder: "Blank uses the username";
+                    value <=> Leaf.email-from;
+                    edited => { root.save-status = "UNSAVED CHANGES"; }
+                }
+                SettingField {
+                    label: "TO";
+                    value <=> Leaf.email-to;
+                    edited => { root.save-status = "UNSAVED CHANGES"; }
+                }
+                HorizontalLayout {
+                    spacing: 8 * Theme.u;
+                    Check {
+                        checked: Leaf.email-alerts;
+                        toggled => {
+                            Leaf.email-alerts = !Leaf.email-alerts;
+                            root.save-status = "UNSAVED CHANGES";
+                        }
+                    }
+                    Label {
+                        text: "EMAIL \"5 MIN LEFT\" AND \"DONE\" ALERTS";
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: 130 * Theme.u; text: "STATUS"; color: Theme.muted; vertical-alignment: center; }
+                    Label { text: Leaf.status; color: Theme.accent-text; vertical-alignment: center; overflow: elide; }
+                }
+                HorizontalLayout {
+                    spacing: 16 * Theme.u;
+                    alignment: start;
+                    TextButton {
+                        text: "SEND TEST EMAIL";
+                        clicked => { Leaf.send-test-email(); }
+                    }
+                    Label { text: Leaf.email-status; color: Theme.text; vertical-alignment: center; }
                 }
             }
         }
@@ -596,6 +724,8 @@ export component SettingsScreen inherits Rectangle {
                             root.night-end,
                             root.night-dim
                         );
+                        // Reports through Leaf.status, not save-status.
+                        Leaf.save-settings();
                     }
                 }
             }
