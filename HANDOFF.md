@@ -47,6 +47,9 @@ cargo test -p smart-clock -- --ignored --nocapture     # live: full assistant lo
 | `crates/app/src/weather.rs` | Open-Meteo fetch, geocoding, cache, panel view, text summary for the model |
 | `crates/app/src/assistant.rs`, `tools.rs` | Answer card + conversations; model loop; tools wired to `actions::apply` |
 | `crates/app/ui/*.slint` | `app` (window, header), `dashboard`, `widgets/news-column`, `assistant`, `takeover`, `weather`, `state` (globals `Dash`, `Ring`, `Weather`, `Chat`), `theme` |
+| `crates/app/src/leaf.rs` | Leaf charging: My-Dashboard snapshot, % estimate, display text, alerts (pure, unit-tested). Spec: [docs/LEAF-CHARGING-AGENT.md](docs/LEAF-CHARGING-AGENT.md) |
+| `crates/app/src/leaf_task.rs`, `email.rs` | Leaf controller: 60 s poll, per-second alerts, notice, done takeover handle for Ringer, settings; SMTP email via lettre |
+| `crates/app/ui/widgets/leaf-column.slint` | `ChargeBar` and the Leaf column that replaces News while charging or done |
 | `scripts/install-local.sh`, `data/` | App-menu install, launcher template, icon |
 
 ## Lessons from this session (avoid repeating)
@@ -71,6 +74,9 @@ cargo test -p smart-clock -- --ignored --nocapture     # live: full assistant lo
 - **The small model still slips on wording now and then,** for example calling tomorrow's weather "Today". The actions are reliable.
 - **Model-created timers lose their name** ("tea") when the model leaves it out. Typed commands keep names, because the parser handles them.
 - **A CLOUD conversation sends nothing** and shows a "not set up" notice.
+- **Leaf charging (2026-12-09) was built on Windows, where the app can't build** (`oo7` is Linux-only). `leaf.rs`, `email.rs` and `leaf_task.rs` were tested, and the Slint UI compiled and rendered headless against the concept images, in a scratch crate. Not yet run: the full `cargo build`/`clippy`/`test` on Fedora, the real keyring, sound, SMTP, or a live My-Dashboard. Try it with `cargo run -p smart-clock -- --windowed --leaf-demo` (debug builds only; Started → Soon → Done in ~6 min).
+- **The Leaf % is an estimate** from the plug-in time, start % and the band's minutes per 1%; the car reports nothing live.
+- **Settings panels run past the right edge** at 1920×1080 (seen in a headless render, before the Leaf panel was added): the NIGHT DIMMING "0–90%" label, the Google buttons and SAVE SETTINGS are cut off.
 
 ## Next steps (in order)
 
