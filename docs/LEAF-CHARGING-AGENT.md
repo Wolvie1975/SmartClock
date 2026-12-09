@@ -19,7 +19,8 @@ Smart Clock reads the Leaf's charging session from My-Dashboard and shows it in 
 1. **Dashboard:** the 4th column (NEWS) becomes **LEAF**, but only while a session is *charging* or *done*.
 2. **Screensaver:** one extra line, the Leaf strip, appears above the bottom hairline while charging or done.
 3. **Done takeover:** at the stop time, a full-screen overlay with a chime says "TURN THE CHARGER OFF".
-4. **Alerts:**
+4. **Day timeline:** a marker at the stop time while charging (§6.7).
+5. **Alerts:**
    - On-screen notices for started, almost done, done and cancelled.
    - Email for almost done and done.
 
@@ -27,7 +28,6 @@ The car reports nothing live. The % shown is an **estimate** calculated from whe
 
 **Out of scope:**
 - No assistant or tool access to Leaf data, which keeps to the clock-duties scope in HANDOFF.
-- No day-timeline marker.
 - No writes to My-Dashboard: Smart Clock only reads from it.
 
 ---
@@ -118,8 +118,10 @@ Port tvdash's `leaf.rs`. Keep it free of UI and store code, so it's testable wit
 | `Off` | not configured (no URL) |
 | `Idle` | last poll OK, `session == None` |
 | `Charging` | session present and `now < stop_at` |
-| `Done` | session present and `now >= stop_at` |
+| `Done` | session present and `now >= stop_at`, until CHARGER OFF is pressed or 1 h after `stop_at` |
 | `Offline` | the last poll failed **and** (no good poll yet **or** the last good poll was over **15 min** ago) |
+
+After CHARGER OFF, or 1 h after `stop_at`, a done session counts as `Idle` on the clock even if My-Dashboard still reports it, so News comes back. `ChargeState` remembers the dismissed `stop_at`; a new session (a different `stop_at`) shows as usual. This doesn't fire `Cancelled`, because the previous view is `done`.
 
 If the last poll failed but the last good poll was within 15 min, keep computing `Charging` or `Done` from the last session, and set the warning text. "Last poll failed" means `last_err` is newer than `last_ok`.
 
@@ -155,6 +157,7 @@ Step it **every second**, not only on a poll, so the time-based alerts aren't up
 
 Rules to keep, all covered by tvdash's tests (port them):
 - Starting the clock mid-charge doesn't fire `Started`, because the previous view is unknown.
+- If `Soon` fires in the same step as `Started` (a session set up with 5 min or less left), drop `Started` and show only `Soon`.
 - Starting the clock more than 10 min after `stop_at` doesn't fire `Done`, but still marks it as seen.
 - When `Done` fires, also mark `Soon` as seen.
 - My-Dashboard clearing a session after its stop time doesn't fire `Cancelled`, because the previous view is `done`.
@@ -233,6 +236,7 @@ export global Leaf {
     in property <string> line2; in property <string> line3;
     in property <string> footer; in property <string> warning;
     in property <string> strip-pct; in property <string> strip-stop; in property <string> strip-left;
+    in property <float> stop-pos; in property <string> stop-label; in property <bool> stop-later;  // §6.7
 
     // Takeover
     in property <string> takeover-pct;    // "85%"
@@ -325,7 +329,15 @@ Add a **LEAF CHARGING** panel after NIGHT DIMMING, in the same panel style: `pan
 
 Every edit sets `root.save-status = "UNSAVED CHANGES"`.
 
-**Saving:** don't add arguments to the existing 11-argument `save-settings` callback. The SAVE SETTINGS `TouchArea` calls `root.save(…)` **and then** `Leaf.save-settings()`. The Leaf save reports through `Leaf.status`, so it doesn't overwrite the main save status.
+**Loading:** APP PASSWORD is filled from the keyring, like the cloud API key. Saving an empty field removes it from the keyring.
+
+**Saving:** don't add arguments to the existing 11-argument `save-settings` callback. The SAVE SETTINGS `TouchArea` calls `root.save(…)` **and then** `Leaf.save-settings()`. The Leaf save reports through `Leaf.status`, so it doesn't overwrite the main save status. The Leaf save runs on the Leaf runtime, because the keyring write can block; the result comes back through the channel.
+
+### 6.7 Day timeline marker: `widgets/timeline.slint`
+While charging, mark the stop time on the day timeline (dashboard and idle screen), read from the `Leaf` global:
+- `Leaf.stop-pos` (0..1, fraction of the day), `Leaf.stop-label` (`LEAF 12:10 AM`), and `Leaf.stop-later` (true when the stop is tomorrow).
+- A 2u stripe the bar's height in `accent-text`, with the caption above the bar like an alarm caption. Use `muted` for both when `stop-later`.
+- Show it only while `Leaf.state == "charging"`.
 
 ---
 
@@ -345,7 +357,7 @@ Ringer owns the overlay and the single `Sound`, so the Leaf takeover goes throug
   - Otherwise `Overlay::None`.
 
   While an alarm or timer is up, the Leaf takeover waits, but its auto-stop clock keeps running from `Done`.
-- **`Leaf.charger-off`** calls `close_takeover()`. The column stays in its done state until My-Dashboard clears the session.
+- **`Leaf.charger-off`** calls `close_takeover()` and dismisses the done session (§4.3), so the column goes back to News.
 - **New `Pattern::Chime` in `sound.rs`:** a soft two-note chime, every **4 s**. Use the `bell()` envelope at notes 784 Hz then 988 Hz, 0.3 s apart, at about 60% of the alarm's amplitude. Add it to `synth()`.
 
 ---
@@ -426,11 +438,16 @@ That runs Started → Soon → Done in about 6 minutes.
 
 ---
 
-## 12. Open questions (use these defaults; flag them to Jason)
+## 12. Decisions (Jason, 2026-12-09)
 
-| Question | Default until Jason decides |
+| Question | Decision |
 | --- | --- |
 | Should the chime play during night dimming? | Yes, at the normal volume. The charger must go off. |
-| Should the stop time be a marker on the day timeline? | No |
-| Is My-Dashboard local, or Tailscale only? | No assumption; the URL field takes either |
+| Should the stop time be a marker on the day timeline? | Yes (§6.7) |
+| Is My-Dashboard local, or Tailscale only? | Tailscale. The URL field takes any `http(s)://host:port`. |
 | Should the assistant answer Leaf questions? | No (clock-duties scope) |
+| What ends the done state if My-Dashboard never clears the session? | CHARGER OFF, or 1 h after `stop_at` (§4.3) |
+| A session that starts with 5 min or less left | Show only `Soon`, not `Started` (§4.5) |
+| APP PASSWORD on load | Filled from the keyring (§6.6) |
+| Where the Leaf settings save runs | On the Leaf runtime (§6.6) |
+| Where tests run | The app builds only on Linux (`oo7`). Pure modules are checked on Windows in a scratch crate; the full build, clippy and tests run on the Fedora machine. |
