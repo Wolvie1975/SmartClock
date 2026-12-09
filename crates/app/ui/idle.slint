@@ -2,7 +2,8 @@ import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { ClockDisplay } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
-import { Dash } from "state.slint";
+import { Dash, Leaf } from "state.slint";
+import { ChargeBar } from "widgets/leaf-column.slint";
 
 // Screensaver: huge clock, one info strip, day timeline. No controls.
 export component IdleScreen inherits Rectangle {
@@ -80,6 +81,31 @@ export component IdleScreen inherits Rectangle {
             }
 
             Rectangle { vertical-stretch: 1; }
+
+            // Leaf strip: inside the drift rectangle and under the night dim, so it
+            // drifts and dims with the rest. Its text changes at most once a minute.
+            if Leaf.active: HorizontalLayout {
+                height: 20 * Theme.u;
+                spacing: 16 * Theme.u;
+                alignment: start;
+                VerticalLayout {
+                    alignment: center;
+                    ChargeBar {
+                        width: 160 * Theme.u;
+                        height: 10 * Theme.u;
+                        overhang: 3 * Theme.u;
+                        start: Leaf.start;
+                        now: Leaf.now;
+                        target: Leaf.target;
+                    }
+                }
+                Label { text: Leaf.strip-pct; color: Theme.text; vertical-alignment: center; }
+                Label { text: "·"; vertical-alignment: center; }
+                Label { text: Leaf.strip-stop; color: Theme.accent-text; vertical-alignment: center; }
+                if Leaf.strip-left != "": Label { text: "·"; vertical-alignment: center; }
+                if Leaf.strip-left != "": Label { text: Leaf.strip-left; color: Theme.text; vertical-alignment: center; }
+            }
+            if Leaf.active: Rectangle { height: 16 * Theme.u; }
 
             Rectangle { height: Theme.hairline; background: Theme.line; }
             Rectangle { height: 20 * Theme.u; }

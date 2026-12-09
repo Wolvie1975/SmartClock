@@ -1,0 +1,109 @@
+import { Theme } from "../theme.slint";
+import { Label } from "label.slint";
+import { Leaf } from "../state.slint";
+
+// Charge bar: 0 → start in `line` (already in the battery), start → now in the
+// accent (charged this session), and a `text` tick at the target that runs
+// `overhang` past the top and bottom.
+export component ChargeBar inherits Rectangle {
+    in property <float> start;
+    in property <float> now;
+    in property <float> target;
+    in property <length> overhang: 4 * Theme.u;
+
+    Rectangle {
+        border-radius: 3 * Theme.u;
+        border-width: Theme.hairline;
+        border-color: Theme.line;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.start;
+            background: Theme.line;
+        }
+        Rectangle {
+            x: parent.width * root.start;
+            width: parent.width * max(0, root.now - root.start);
+            background: Theme.accent-fill;
+        }
+    }
+    Rectangle {
+        x: root.width * root.target - 1 * Theme.u;
+        y: -root.overhang;
+        width: 2 * Theme.u;
+        height: root.height + 2 * root.overhang;
+        background: Theme.text;
+    }
+}
+
+// Dashboard 4th column while a charge is running or done (replaces News).
+// Fits the ~208u columns row at 1920×1080.
+export component LeafColumn inherits VerticalLayout {
+    property <bool> done: Leaf.state == "done";
+
+    padding-left: 24 * Theme.u;
+    padding-right: 24 * Theme.u;
+    spacing: 0;
+
+    HorizontalLayout {
+        height: Theme.touch;
+        spacing: 12 * Theme.u;
+        Label { text: "LEAF"; color: Theme.text; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Label { text: Leaf.badge; color: Theme.accent-text; vertical-alignment: center; }
+    }
+    Rectangle { height: 12 * Theme.u; }
+    Rectangle { height: Theme.hairline; background: Theme.line; }
+
+    HorizontalLayout {
+        padding-top: 8 * Theme.u;
+        spacing: 20 * Theme.u;
+        VerticalLayout {
+            alignment: start;
+            Text {
+                text: Leaf.pct;
+                height: 60 * Theme.u;
+                font-family: Theme.mono;
+                font-size: 56 * Theme.u;
+                font-weight: 300;
+                color: root.done ? Theme.accent-text : Theme.text;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-label: "Leaf " + Leaf.pct + " " + Leaf.pct-sub;
+            }
+            Label { text: Leaf.pct-sub; font-size: 11 * Theme.u; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 6 * Theme.u;
+            Text {
+                text: Leaf.headline;
+                font-family: Theme.mono;
+                font-size: 20 * Theme.u;
+                font-weight: 500;
+                color: root.done ? Theme.accent-text : Theme.text;
+                overflow: elide;
+            }
+            Label { text: Leaf.line2; color: Theme.text; overflow: elide; }
+            Label { text: Leaf.line3; overflow: elide; }
+        }
+    }
+
+    Rectangle { height: 8 * Theme.u; }
+    ChargeBar {
+        height: 14 * Theme.u;
+        start: Leaf.start;
+        now: Leaf.now;
+        target: Leaf.target;
+    }
+
+    Rectangle { vertical-stretch: 1; }
+    Label {
+        text: Leaf.warning != "" ? Leaf.warning : Leaf.footer;
+        color: Leaf.warning != "" ? Theme.text : Theme.accent-text;
+        vertical-alignment: center;
+        height: Theme.touch;
+        overflow: elide;
+    }
+}

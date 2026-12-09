@@ -1,10 +1,11 @@
 import { Theme } from "../theme.slint";
 import { Label } from "label.slint";
-import { Marker } from "../state.slint";
+import { Marker, Leaf } from "../state.slint";
 
 // 24-hour day bar, 12 AM → 12 AM. `progress` is the fraction of the day elapsed (0..1).
 // Markers: alarms (accent stripe + time caption), reminders (text dot), timer
-// ends (muted dot), and calendar events (accent-text dot).
+// ends (muted dot), calendar events (accent-text dot), and the Leaf stop time
+// while charging (accent stripe + caption).
 export component DayTimeline inherits Rectangle {
     in property <float> progress;
     in property <[Marker]> markers;
@@ -24,6 +25,19 @@ export component DayTimeline inherits Rectangle {
         font-size: Theme.label;
         font-weight: 500;
         color: m.later ? Theme.muted : Theme.accent-text;
+        vertical-alignment: center;
+    }
+
+    // Leaf stop caption, like an alarm caption.
+    if Leaf.state == "charging": Text {
+        y: 0;
+        height: root.caption-h - 4 * Theme.u;
+        x: max(0px, min(root.width - self.width, root.width * Leaf.stop-pos - self.width / 2));
+        text: Leaf.stop-label;
+        font-family: Theme.mono;
+        font-size: Theme.label;
+        font-weight: 500;
+        color: Leaf.stop-later ? Theme.muted : Theme.accent-text;
         vertical-alignment: center;
     }
 
@@ -54,6 +68,12 @@ export component DayTimeline inherits Rectangle {
             background: m.kind == 0 ? (m.later ? Theme.muted : Theme.accent-fill)
                 : m.kind == 1 ? Theme.text
                 : m.kind == 3 ? Theme.accent-text : Theme.muted;
+        }
+        // Leaf stop time
+        if Leaf.state == "charging": Rectangle {
+            x: parent.width * Leaf.stop-pos - 1 * Theme.u;
+            width: 2 * Theme.u;
+            background: Leaf.stop-later ? Theme.muted : Theme.accent-text;
         }
         // now marker
         Rectangle {

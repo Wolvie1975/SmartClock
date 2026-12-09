@@ -10,9 +10,11 @@ use std::{
 mod assistant;
 mod dashboard;
 mod display;
+mod email;
 mod google_controller;
 mod inhibit;
 mod leaf;
+mod leaf_task;
 mod news_task;
 mod night;
 mod ringing;
@@ -137,7 +139,10 @@ fn main() -> anyhow::Result<()> {
         let google = google.clone();
         move || google.request_sync()
     });
-    let ringer = ringing::Ringer::install(&ui, store.clone(), dash.clone());
+    // `--leaf-demo` (debug builds): a fake charge runs Started → Soon → Done in ~6 min.
+    let leaf_demo = cfg!(debug_assertions) && args.iter().any(|a| a == "--leaf-demo");
+    let leaf = leaf_task::LeafController::install(&ui, store.clone(), leaf_demo)?;
+    let ringer = ringing::Ringer::install(&ui, store.clone(), dash.clone(), leaf.clone());
     let weather = weather::WeatherController::install(&ui, store.clone());
     dash.set_location_hook({
         let w = weather.clone();
@@ -425,6 +430,7 @@ fn main() -> anyhow::Result<()> {
             dash.tick(&ui);
             google.tick(&ui, &dash);
             news.tick(&ui);
+            leaf.tick(&ui);
             ringer.tick(&ui);
             weather.tick(&ui);
             assistant.tick(&ui);

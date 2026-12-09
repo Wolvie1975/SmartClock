@@ -180,3 +180,52 @@ export global Chat {
     callback undo();
     callback stop();
 }
+
+// Nissan Leaf charging from My-Dashboard (docs/LEAF-CHARGING-AGENT.md §6).
+export global Leaf {
+    in property <bool> active;            // charging or done → the Leaf column replaces News
+    in property <string> state;           // off | idle | offline | charging | done
+    in property <float> start;            // 0..1
+    in property <float> now;
+    in property <float> target;
+    in property <string> pct;             // "53%"
+    in property <string> pct-sub;         // "ESTIMATED" / "REACHED"
+    in property <string> badge;           // "CHARGING · TO 85%" / "DONE"
+    in property <string> headline;
+    in property <string> line2;
+    in property <string> line3;
+    in property <string> footer;
+    in property <string> warning;         // replaces the footer when set
+    in property <string> strip-pct;       // screensaver strip
+    in property <string> strip-stop;
+    in property <string> strip-left;
+
+    // Day-timeline marker at the stop time
+    in property <float> stop-pos;
+    in property <string> stop-label;      // "LEAF 12:10 AM"
+    in property <bool> stop-later;        // the stop is tomorrow
+
+    // Done takeover
+    in property <string> takeover-pct;    // "85%"
+    in property <string> takeover-detail; // "REACHED AT 12:10 AM · PLUGGED IN 9:11 PM AT 34%"
+    in property <string> takeover-note;   // "CHIME PLAYING · STOPS ON ITS OWN AFTER 10 MIN"
+    callback charger-off();
+
+    // Notice banner
+    in property <string> notice;          // "" = hidden
+    callback notice-close();
+
+    // Settings
+    in-out property <string> url;
+    in-out property <string> smtp-host: "smtp.gmail.com";
+    in-out property <string> smtp-port: "587";
+    in-out property <string> smtp-user;
+    in-out property <string> smtp-password;
+    in-out property <string> email-from;
+    in-out property <string> email-to;
+    in-out property <bool> email-alerts: true;
+    in property <string> status: "OFF";   // "CONNECTED · UPDATED 10:20 PM" / "CAN'T REACH MY-DASHBOARD" / "OFF"
+    in property <string> email-status;
+    callback save-settings();
+    callback send-test-email();
+}

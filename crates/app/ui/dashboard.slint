@@ -3,9 +3,10 @@ import { Label } from "widgets/label.slint";
 import { ClockDisplay } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
 import { TextButton, Toggle, Check } from "widgets/controls.slint";
-import { Dash, TimerRow, AlarmRow, ReminderRow, NewsItem } from "state.slint";
+import { Dash, TimerRow, AlarmRow, ReminderRow, NewsItem, Leaf } from "state.slint";
 import { WeatherPanel } from "weather.slint";
 import { NewsColumn } from "widgets/news-column.slint";
+import { LeafColumn } from "widgets/leaf-column.slint";
 
 // ---------------------------------------------------------------------------
 // Columns
@@ -449,7 +450,7 @@ export component Dashboard inherits Rectangle {
             markers: Dash.markers;
         }
 
-        // Timers · Alarms · Reminders · News
+        // Timers · Alarms · Reminders · News (or Leaf)
         HorizontalLayout {
             vertical-stretch: 1;
             spacing: 0;
@@ -502,7 +503,9 @@ export component Dashboard inherits Rectangle {
                 }
             }
             Rectangle { width: Theme.hairline; background: Theme.line; }
-            NewsColumn {
+            // A running or done Leaf charge takes News's place; News keeps refreshing.
+            if Leaf.active: LeafColumn { horizontal-stretch: 1; }
+            if !Leaf.active: NewsColumn {
                 horizontal-stretch: 1;
                 items: root.news-items;
                 footer: root.news-footer;
