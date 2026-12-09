@@ -6,7 +6,7 @@ A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **R
 |---|---|
 | Design canvas (all screens, dark + light, clickable) | https://claude.ai/artifact/LBAE37B37bFNrFxicYzqxG |
 | Design handoff doc (decisions, tokens, behavior) | https://claude.ai/artifact/1D8z1npXjRiowFfg6vKsbt |
-| Clock faces handoff (five faces, picker, dashboard and idle sizes) | [HANDOFF_Faces.md](HANDOFF_Faces.md) |
+| Clock faces handoff (five faces, picker, dashboard and idle sizes) | [docs/HANDOFF_Faces.md](docs/HANDOFF_Faces.md) |
 
 > **Setting up a machine?** See [INSTALL.md](INSTALL.md). **Picking up the work?** Start with [HANDOFF.md](HANDOFF.md).
 >
