@@ -9,6 +9,7 @@ use std::{
 
 mod assistant;
 mod dashboard;
+mod display;
 mod google_controller;
 mod inhibit;
 mod news_task;
@@ -441,8 +442,12 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    if !windowed {
-        ui.window().set_fullscreen(true);
+    if windowed {
+        if let Some((w, h)) = display::parse_size(&args) {
+            ui.window().set_size(slint::LogicalSize::new(w, h));
+        }
+    } else {
+        display::go_fullscreen(&ui, display::parse_monitor(&args));
     }
     ui.run()?;
     Ok(())
