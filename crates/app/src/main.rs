@@ -12,6 +12,7 @@ mod dashboard;
 mod display;
 mod google_controller;
 mod inhibit;
+mod leaf;
 mod news_task;
 mod night;
 mod ringing;

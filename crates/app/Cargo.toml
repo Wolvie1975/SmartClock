@@ -23,7 +23,7 @@ gtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || :
 [dependencies]
 ai = { version = "0.1.0", path = "../ai" }
 anyhow = "1.0.104"
-chrono = "0.4.45"
+chrono = { version = "0.4.45", features = ["serde"] }
 clock-core = { version = "0.1.0", path = "../clock-core" }
 cpal = "0.18.2"
 futures = "0.3.34"
