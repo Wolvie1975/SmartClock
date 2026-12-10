@@ -8,7 +8,7 @@ Terminal=false
 Categories=Utility;Clock;
 Keywords=alarm;timer;reminder;weather;clock;
 StartupWMClass=smart-clock
-Actions=windowed;builtin;
+Actions=windowed;builtin;main;
 
 [Desktop Action windowed]
 Name=Open in a Window
@@ -17,3 +17,7 @@ Exec=@BIN@ --windowed
 [Desktop Action builtin]
 Name=Open on Built-in Screen
 Exec=@BIN@ --monitor internal
+
+[Desktop Action main]
+Name=Open on Main Screen
+Exec=@BIN@ --monitor default

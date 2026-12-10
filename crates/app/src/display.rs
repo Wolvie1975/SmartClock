@@ -1,12 +1,13 @@
 //! Window placement: which screen to go full-screen on, and a fixed window size for testing.
 //!
 //! `--monitor NAME` puts the clock full-screen on one output. NAME is an output name such as
-//! `eDP-1` or `DP-2` (case-insensitive; a unique prefix is enough), or `internal` for the
-//! built-in panel (eDP / LVDS / DSI). On a docked Steam Deck, `--monitor internal` keeps the
-//! clock on the Deck's own screen while the external monitor stays the main display.
+//! `eDP-1` or `DP-2` (case-insensitive; a unique prefix is enough), `internal` for the
+//! built-in panel (eDP / LVDS / DSI), or `default` to let the compositor choose.
 //!
 //! `--size WxH` (with `--windowed`) opens the window at that logical size, e.g. `1280x800`
 //! to preview the Steam Deck layout on a desktop.
+//!
+//! `--layout deck|desk` overrides the LAYOUT setting for the current run.
 
 use slint::winit_030::{winit, WinitWindowAccessor};
 use slint::ComponentHandle;
@@ -16,9 +17,139 @@ use crate::AppWindow;
 /// Output names used for built-in laptop/handheld panels.
 const INTERNAL_PREFIXES: &[&str] = &["edp", "lvds", "dsi"];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenOn {
+    Auto,
+    Deck,
+    Main,
+}
+
+impl OpenOn {
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "deck" => Self::Deck,
+            "main" => Self::Main,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Deck => "deck",
+            Self::Main => "main",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayoutPref {
+    Auto,
+    Desk,
+    Deck,
+}
+
+impl LayoutPref {
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "desk" => Self::Desk,
+            "deck" => Self::Deck,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Desk => "desk",
+            Self::Deck => "deck",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextSize {
+    Normal,
+    Large,
+}
+
+impl TextSize {
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "large" => Self::Large,
+            _ => Self::Normal,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Large => "large",
+        }
+    }
+
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Normal => 1.0,
+            Self::Large => 1.15,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Default,
+    Internal,
+    Named(String),
+}
+
+pub fn is_steam_deck(vendor: &str, has_internal: bool) -> bool {
+    vendor.trim() == "Valve" && has_internal
+}
+
+pub fn has_internal_panel(names: &[String]) -> bool {
+    names.iter().any(|n| is_internal_name(n))
+}
+
+fn is_internal_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    INTERNAL_PREFIXES.iter().any(|p| lower.starts_with(p))
+}
+
+fn read_dmi(path: &str) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+pub fn resolve(cli: Option<&str>, setting: OpenOn, deck: bool) -> Target {
+    if let Some(raw) = cli {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("default") {
+            return Target::Default;
+        }
+        if trimmed.eq_ignore_ascii_case("internal") {
+            return Target::Internal;
+        }
+        return Target::Named(trimmed.to_string());
+    }
+    match setting {
+        OpenOn::Deck => Target::Internal,
+        OpenOn::Main => Target::Default,
+        OpenOn::Auto => {
+            if deck {
+                Target::Internal
+            } else {
+                Target::Default
+            }
+        }
+    }
+}
+
 /// Parses `--size WxH`.
 pub fn parse_size(args: &[String]) -> Option<(f32, f32)> {
-    let v = args.iter().position(|a| a == "--size").and_then(|i| args.get(i + 1))?;
+    let v = args
+        .iter()
+        .position(|a| a == "--size")
+        .and_then(|i| args.get(i + 1))?;
     let (w, h) = v.split_once(['x', 'X'])?;
     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
 }
@@ -31,13 +162,28 @@ pub fn parse_monitor(args: &[String]) -> Option<String> {
         .cloned()
 }
 
-/// Goes full-screen, on `monitor` if given, else wherever the compositor puts the window.
-pub fn go_fullscreen(ui: &AppWindow, monitor: Option<String>) {
-    let Some(wanted) = monitor else {
-        ui.window().set_fullscreen(true);
-        return;
-    };
-    // The winit window only exists once the event loop runs; wait for it.
+/// Returns the `--layout` override, if given.
+pub fn parse_layout(args: &[String]) -> Option<LayoutPref> {
+    let v = args
+        .iter()
+        .position(|a| a == "--layout")
+        .and_then(|i| args.get(i + 1))?;
+    match v.trim().to_ascii_lowercase().as_str() {
+        "deck" => Some(LayoutPref::Deck),
+        "desk" => Some(LayoutPref::Desk),
+        _ => None,
+    }
+}
+
+/// Places the window full-screen (unless `windowed` is true, in which case it only detects
+/// whether we're running on a Steam Deck) and calls `on_placed(is_steam_deck, on_deck_panel)`.
+pub fn go_fullscreen(
+    ui: &AppWindow,
+    cli_monitor: Option<String>,
+    setting: OpenOn,
+    windowed: bool,
+    on_placed: impl FnOnce(bool, bool) + 'static,
+) {
     let weak = ui.as_weak();
     let spawned = slint::spawn_local(async move {
         let Some(ui) = weak.upgrade() else { return };
@@ -45,29 +191,77 @@ pub fn go_fullscreen(ui: &AppWindow, monitor: Option<String>) {
             Ok(w) => w,
             Err(e) => {
                 tracing::warn!("no winit window ({e}); using the default screen");
-                ui.window().set_fullscreen(true);
+                if !windowed {
+                    ui.window().set_fullscreen(true);
+                }
+                on_placed(false, false);
                 return;
             }
         };
         let monitors: Vec<_> = window.available_monitors().collect();
         let names: Vec<String> = monitors.iter().filter_map(|m| m.name()).collect();
         tracing::info!(?names, "available monitors");
-        let pick = pick_monitor(&names, &wanted)
-            .and_then(|name| monitors.into_iter().find(|m| m.name().as_deref() == Some(name)));
-        match pick {
-            Some(m) => {
-                tracing::info!(monitor = ?m.name(), "going full-screen");
-                window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(m))));
-            }
-            None => {
-                tracing::warn!(wanted, ?names, "monitor not found; using the default screen");
-                ui.window().set_fullscreen(true);
-            }
+
+        let vendor = read_dmi("/sys/class/dmi/id/sys_vendor");
+        let product = read_dmi("/sys/class/dmi/id/product_name");
+        let deck = is_steam_deck(&vendor, has_internal_panel(&names));
+        if deck {
+            tracing::info!(product = %product.trim(), "Steam Deck detected");
         }
+
+        if windowed {
+            on_placed(deck, false);
+            return;
+        }
+
+        let target = resolve(cli_monitor.as_deref(), setting, deck);
+        let placed_on_deck_panel = match target {
+            Target::Default => {
+                ui.window().set_fullscreen(true);
+                false
+            }
+            Target::Internal => {
+                let pick = pick_monitor(&names, "internal")
+                    .and_then(|name| monitors.into_iter().find(|m| m.name().as_deref() == Some(name)));
+                match pick {
+                    Some(m) => {
+                        tracing::info!(monitor = ?m.name(), "going full-screen on built-in panel");
+                        window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(m))));
+                        deck
+                    }
+                    None => {
+                        tracing::warn!(?names, "built-in panel not found; using the default screen");
+                        ui.window().set_fullscreen(true);
+                        false
+                    }
+                }
+            }
+            Target::Named(wanted) => {
+                let pick = pick_monitor(&names, &wanted)
+                    .and_then(|name| monitors.into_iter().find(|m| m.name().as_deref() == Some(name)));
+                match pick {
+                    Some(m) => {
+                        let m_name = m.name().unwrap_or_default();
+                        let on_internal = is_internal_name(&m_name);
+                        tracing::info!(monitor = %m_name, "going full-screen");
+                        window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(m))));
+                        deck && on_internal
+                    }
+                    None => {
+                        tracing::warn!(wanted, ?names, "monitor not found; using the default screen");
+                        ui.window().set_fullscreen(true);
+                        false
+                    }
+                }
+            }
+        };
+        on_placed(deck, placed_on_deck_panel);
     });
     if let Err(e) = spawned {
         tracing::warn!("could not place window ({e}); using the default screen");
-        ui.window().set_fullscreen(true);
+        if !windowed {
+            ui.window().set_fullscreen(true);
+        }
     }
 }
 
@@ -119,5 +313,26 @@ mod tests {
         let a = names(&["x", "--size", "1280x800"]);
         assert_eq!(parse_size(&a), Some((1280.0, 800.0)));
         assert_eq!(parse_size(&names(&["--size", "big"])), None);
+    }
+
+    #[test]
+    fn steam_deck_detection() {
+        assert!(is_steam_deck("Valve\n", true));
+        assert!(!is_steam_deck("Valve\n", false));
+        assert!(!is_steam_deck("LENOVO", true));
+        assert!(!is_steam_deck("", true));
+    }
+
+    #[test]
+    fn resolve_priority() {
+        assert_eq!(resolve(Some("default"), OpenOn::Deck, true), Target::Default);
+        assert_eq!(
+            resolve(Some("DP-1"), OpenOn::Auto, true),
+            Target::Named("DP-1".to_string())
+        );
+        assert_eq!(resolve(None, OpenOn::Deck, false), Target::Internal);
+        assert_eq!(resolve(None, OpenOn::Main, true), Target::Default);
+        assert_eq!(resolve(None, OpenOn::Auto, true), Target::Internal);
+        assert_eq!(resolve(None, OpenOn::Auto, false), Target::Default);
     }
 }

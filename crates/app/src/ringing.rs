@@ -4,8 +4,9 @@
 //! An alarm outranks a timer takeover; among timers, the one closest to finishing wins.
 
 use crate::dashboard::DashController;
+use crate::leaf_task::LeafController;
 use crate::sound::{Pattern, Sound};
-use crate::{AlarmPhase, AppWindow, Overlay, Ring};
+use crate::{AlarmPhase, AppWindow, Leaf, Overlay, Ring};
 use chrono::{DateTime, Local, NaiveDateTime, Timelike, Utc};
 use clock_core::model::{countdown_label, time12, Alarm};
 use clock_core::Store;
@@ -44,6 +45,7 @@ struct Prefs {
 pub struct Ringer {
     store: Rc<Store>,
     dash: Rc<DashController>,
+    leaf: Rc<LeafController>,
     sound: RefCell<Sound>,
     active: RefCell<Option<Active>>,
     timer_id: Cell<Option<i64>>,
@@ -68,10 +70,16 @@ fn greeting(local: NaiveDateTime) -> &'static str {
 }
 
 impl Ringer {
-    pub fn install(ui: &AppWindow, store: Rc<Store>, dash: Rc<DashController>) -> Rc<Self> {
+    pub fn install(
+        ui: &AppWindow,
+        store: Rc<Store>,
+        dash: Rc<DashController>,
+        leaf: Rc<LeafController>,
+    ) -> Rc<Self> {
         let this = Rc::new(Self {
             store,
             dash,
+            leaf,
             sound: RefCell::new(Sound::new()),
             active: RefCell::new(None),
             timer_id: Cell::new(None),
@@ -296,6 +304,16 @@ impl Ringer {
             let over_for = t.ends_utc.map(|e| utc - e).unwrap_or_default();
             if t.is_finished(utc) && over_for.to_std().unwrap_or_default() < prefs.autostop {
                 sound = Some((Pattern::Timer, prefs.volume));
+            }
+        } else if let Some(since) = self.leaf.takeover_since() {
+            if since.elapsed() >= prefs.autostop {
+                self.leaf.close_takeover();
+                ui.set_overlay(Overlay::None);
+            } else {
+                ui.global::<Leaf>()
+                    .set_autostop_min((prefs.autostop.as_secs() / 60).max(1) as i32);
+                ui.set_overlay(Overlay::Leaf);
+                sound = Some((Pattern::Chime, prefs.volume));
             }
         } else {
             ui.set_overlay(Overlay::None);

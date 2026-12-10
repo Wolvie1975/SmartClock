@@ -6,7 +6,7 @@ component StoryCard inherits Rectangle {
     in property <NewsItem> item;
     callback open();
 
-    height: 112 * Theme.u;
+    height: Theme.deck ? 128 * Theme.u : 112 * Theme.u;
 
     VerticalLayout {
         spacing: 8 * Theme.u;
@@ -27,7 +27,7 @@ component StoryCard inherits Rectangle {
         Text {
             text: root.item.title;
             font-family: Theme.sans;
-            font-size: 21 * Theme.u;
+            font-size: Theme.title(21);
             color: ta.has-hover ? Theme.accent-text : Theme.text;
             wrap: word-wrap;
             overflow: elide;
@@ -72,7 +72,7 @@ export component NewsColumn inherits VerticalLayout {
             vertical-alignment: center;
         }
     }
-    Rectangle { height: 12 * Theme.u; }
+    Rectangle { height: Theme.deck ? 8 * Theme.u : 12 * Theme.u; }
     Rectangle { height: Theme.hairline; background: Theme.line; }
 
     news-list := Flickable {

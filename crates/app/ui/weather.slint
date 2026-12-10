@@ -18,12 +18,16 @@ export component WeatherPanel inherits Rectangle {
             horizontal-alignment: center;
             overflow: elide;
         }
-        Label { text: Weather.message; horizontal-alignment: center; overflow: elide; }
+        Label {
+            text: Weather.message;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
     }
 
     if Weather.has-data: VerticalLayout {
-        padding: 24 * Theme.u;
-        spacing: 12 * Theme.u;
+        padding: Theme.deck ? 12 * Theme.u : 24 * Theme.u;
+        spacing: Theme.deck ? 8 * Theme.u : 12 * Theme.u;
 
         HorizontalLayout {
             Label {
@@ -42,7 +46,7 @@ export component WeatherPanel inherits Rectangle {
             Text {
                 text: Weather.temp;
                 font-family: Theme.mono;
-                font-size: 84 * Theme.u;
+                font-size: Theme.display(84);
                 font-weight: 300;
                 color: Theme.text;
                 vertical-alignment: center;
@@ -54,31 +58,32 @@ export component WeatherPanel inherits Rectangle {
                 Text {
                     text: Weather.condition;
                     font-family: Theme.mono;
-                    font-size: 18 * Theme.u;
+                    font-size: Theme.deck ? Theme.title(18) : Theme.body(18);
                     color: Theme.accent-text;
                     letter-spacing: 1.5 * Theme.u;
                     overflow: elide;
                 }
                 Label { text: Weather.details; overflow: elide; }
-                Label { text: Weather.hilo; color: Theme.text; }
+                Label { text: Weather.hilo; color: Theme.text; overflow: elide; }
             }
         }
 
-        // Next 8 hours
+        // Next 8 hours (5 on Deck)
         Rectangle { height: Theme.hairline; background: Theme.line; }
         HorizontalLayout {
-            for h in Weather.hours: VerticalLayout {
-                horizontal-stretch: 1;
+            for h[idx] in Weather.hours: VerticalLayout {
+                width: !Theme.deck || idx < 5 ? (parent.width / (Theme.deck ? 5 : 8)) : 0px;
+                visible: !Theme.deck || idx < 5;
                 spacing: 4 * Theme.u;
                 Label { text: h.hour; horizontal-alignment: center; overflow: elide; }
-                Text { text: h.temp; font-family: Theme.mono; font-size: 18 * Theme.u; color: Theme.text; horizontal-alignment: center; overflow: elide; }
-                Label { text: h.precip == "" ? " " : h.precip; color: Theme.accent-text; horizontal-alignment: center; overflow: elide; }
+                Text { text: h.temp; font-family: Theme.mono; font-size: Theme.body(18); color: Theme.text; horizontal-alignment: center; overflow: elide; }
+                if !Theme.deck: Label { text: h.precip == "" ? " " : h.precip; color: Theme.accent-text; horizontal-alignment: center; overflow: elide; }
             }
         }
 
         // Today and tomorrow
-        Rectangle { height: Theme.hairline; background: Theme.line; }
-        VerticalLayout {
+        if !Theme.deck: Rectangle { height: Theme.hairline; background: Theme.line; }
+        if !Theme.deck: VerticalLayout {
             spacing: 2 * Theme.u;
             for d in Weather.days: HorizontalLayout {
                 height: 22 * Theme.u;

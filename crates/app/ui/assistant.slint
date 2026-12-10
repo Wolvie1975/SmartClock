@@ -57,7 +57,7 @@ component ConvItem inherits Rectangle {
             spacing: 5 * Theme.u;
             Text {
                 text: item.title;
-                font-size: 16 * Theme.u;
+                font-size: Theme.small(16);
                 color: Theme.text;
                 overflow: elide;
             }
@@ -118,7 +118,7 @@ component MsgItem inherits Rectangle {
             Text {
                 text: item.text == "" && item.pending ? "…" : item.text;
                 font-family: Theme.sans;
-                font-size: 19 * Theme.u;
+                font-size: Theme.body(19);
                 color: item.role == "notice" ? Theme.muted : Theme.text;
                 wrap: word-wrap;
             }
@@ -141,7 +141,7 @@ component ChatInput inherits Rectangle {
         Text {
             text: "›";
             font-family: Theme.mono;
-            font-size: 22 * Theme.u;
+            font-size: Theme.title(22);
             color: Theme.accent-text;
             vertical-alignment: center;
         }
@@ -152,7 +152,7 @@ component ChatInput inherits Rectangle {
                 height: parent.height;
                 text <=> Chat.input;
                 font-family: Theme.sans;
-                font-size: 19 * Theme.u;
+                font-size: Theme.body(19);
                 color: Theme.text;
                 selection-background-color: Theme.accent-fill;
                 selection-foreground-color: Theme.on-accent;
@@ -167,7 +167,7 @@ component ChatInput inherits Rectangle {
                 height: parent.height;
                 text: "ASK ABOUT YOUR DAY, OR TYPE A CLOCK COMMAND";
                 font-family: Theme.mono;
-                font-size: 16 * Theme.u;
+                font-size: Theme.small(16);
                 color: Theme.muted;
                 vertical-alignment: center;
             }
@@ -251,7 +251,7 @@ export component AssistantScreen inherits Rectangle {
                 Text {
                     text: Chat.current-title;
                     font-family: Theme.sans;
-                    font-size: 22 * Theme.u;
+                    font-size: Theme.title(22);
                     font-weight: 500;
                     color: Theme.text;
                     overflow: elide;
@@ -276,7 +276,7 @@ export component AssistantScreen inherits Rectangle {
                         spacing: 14 * Theme.u;
                         Text {
                             text: "Ask about your day, the weather, or set timers, alarms and reminders.";
-                            font-size: 20 * Theme.u;
+                            font-size: Theme.title(20);
                             color: Theme.text;
                             wrap: word-wrap;
                         }
@@ -321,7 +321,7 @@ export component AssistantScreen inherits Rectangle {
             Rectangle { height: 20 * Theme.u; }
             Text {
                 text: "Every conversation starts on LOCAL and is answered by the model on this laptop. Nothing leaves the laptop unless you switch a conversation to CLOUD, and cloud replies are labelled. Clock commands are handled without any AI.";
-                font-size: 15 * Theme.u;
+                font-size: Theme.small(15);
                 color: Theme.muted;
                 wrap: word-wrap;
             }

@@ -21,13 +21,7 @@ Once installed:
 
 ## Steam Deck (docked, Fedora)
 
-To keep the clock on the Deck's own screen while an external monitor is the main display, right-click the app icon and choose **Open on Built-in Screen**. To make that the default launch, copy the desktop entry and change its `Exec` line:
-
-```bash
-mkdir -p ~/.local/share/applications
-sed 's|^Exec=/usr/bin/smart-clock$|Exec=/usr/bin/smart-clock --monitor internal|' \
-  /usr/share/applications/smart-clock.desktop > ~/.local/share/applications/smart-clock.desktop
-```
+On a Steam Deck, Smart Clock now opens on the Deck's built-in screen by default in the Deck layout. Use **Settings → DISPLAY → OPEN ON**, or right-click the app icon and choose **Open on Main Screen**, to put it on an external monitor.
 
 ## Upgrade
 
