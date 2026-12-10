@@ -1,0 +1,155 @@
+import { Theme } from "../theme.slint";
+import { Label } from "label.slint";
+import { Leaf } from "../state.slint";
+
+export component ChargeBar inherits Rectangle {
+    in property <float> start;
+    in property <float> now;
+    in property <float> target;
+
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 3 * Theme.u;
+    background: transparent;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width * clamp(root.start, 0.0, 1.0);
+        height: parent.height;
+        background: Theme.line;
+    }
+
+    Rectangle {
+        x: parent.width * clamp(root.start, 0.0, 1.0);
+        y: 0;
+        width: parent.width * max(0.0, clamp(root.now, 0.0, 1.0) - clamp(root.start, 0.0, 1.0));
+        height: parent.height;
+        background: Theme.accent-fill;
+    }
+
+    Rectangle {
+        x: parent.width * clamp(root.target, 0.0, 1.0) - 1 * Theme.u;
+        y: -4 * Theme.u;
+        width: 2 * Theme.u;
+        height: parent.height + 8 * Theme.u;
+        background: Theme.text;
+    }
+}
+
+export component LeafColumn inherits VerticalLayout {
+    padding-left: 24 * Theme.u;
+    padding-right: 24 * Theme.u;
+    spacing: 0;
+
+    HorizontalLayout {
+        height: Theme.touch;
+        spacing: 12 * Theme.u;
+        Label { text: "LEAF"; color: Theme.text; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Label {
+            text: Leaf.active
+                ? (Theme.deck && Leaf.warning != "" ? "CAN'T REACH" : Leaf.badge)
+                : (Leaf.state == "off" ? "OFF" : Leaf.state == "offline" ? "OFFLINE" : "IDLE");
+            color: Leaf.active ? Theme.accent-text : Theme.muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    Rectangle { height: Theme.deck ? 8 * Theme.u : 12 * Theme.u; }
+    Rectangle { height: Theme.hairline; background: Theme.line; }
+
+    // Placeholder when not charging / done
+    if !Leaf.active: VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        spacing: 6 * Theme.u;
+        Label {
+            text: Leaf.state == "offline" ? "CAN'T REACH MY-DASHBOARD" : "READY TO CHARGE";
+            color: Leaf.state == "idle" ? Theme.text : Theme.muted;
+            overflow: elide;
+        }
+        Label {
+            text: Leaf.state == "off"
+                ? "SET MY-DASHBOARD URL IN SETTINGS"
+                : Leaf.state == "offline"
+                    ? "CHECK MY-DASHBOARD CONNECTION"
+                    : "NO ACTIVE SESSION";
+            color: Theme.muted;
+            overflow: elide;
+        }
+    }
+
+    if !Leaf.active && !Theme.deck: Label {
+        height: 24 * Theme.u;
+        text: Leaf.status;
+        color: Leaf.state == "idle" ? Theme.accent-text : Theme.muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // Active readout (charging or done)
+    if Leaf.active: HorizontalLayout {
+        padding-top: 8 * Theme.u;
+        spacing: 20 * Theme.u;
+
+        VerticalLayout {
+            alignment: start;
+            spacing: 2 * Theme.u;
+            Text {
+                text: Leaf.pct;
+                font-family: Theme.mono;
+                font-size: Theme.display(56);
+                font-weight: 300;
+                color: Leaf.state == "done" ? Theme.accent-text : Theme.text;
+            }
+            Label {
+                text: Leaf.pct-sub;
+                font-size: Theme.small(11);
+                color: Theme.muted;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 6 * Theme.u;
+            Text {
+                text: Leaf.headline;
+                font-family: Theme.mono;
+                font-size: Theme.title(20);
+                font-weight: 500;
+                color: Leaf.state == "done" ? Theme.accent-text : Theme.text;
+                overflow: elide;
+            }
+            Label {
+                text: Leaf.line2;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Label {
+                text: Leaf.line3;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+    }
+
+    if Leaf.active: Rectangle { height: 8 * Theme.u; }
+    if Leaf.active: ChargeBar {
+        height: 14 * Theme.u;
+        start: Leaf.start;
+        now: Leaf.now;
+        target: Leaf.target;
+    }
+
+    if Leaf.active: Rectangle { vertical-stretch: 1; }
+
+    if Leaf.active && !Theme.deck: Label {
+        height: 24 * Theme.u;
+        text: Leaf.warning != "" ? Leaf.warning : Leaf.footer;
+        color: Leaf.warning != "" ? Theme.text : Theme.accent-text;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

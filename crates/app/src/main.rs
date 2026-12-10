@@ -10,9 +10,11 @@ use std::{
 mod assistant;
 mod dashboard;
 mod display;
+mod email;
 mod google_controller;
 mod inhibit;
-mod news_task;
+mod leaf;
+mod leaf_task;
 mod night;
 mod ringing;
 mod secrets;
@@ -131,12 +133,13 @@ fn main() -> anyhow::Result<()> {
         move || a()
     });
     let google = google_controller::GoogleController::install(&ui, store.clone())?;
-    let news = news_task::NewsController::install(&ui, store.clone())?;
+    let leaf_demo = args.iter().any(|a| a == "--leaf-demo");
+    let leaf = leaf_task::LeafController::install(&ui, store.clone(), leaf_demo)?;
     dash.set_google_sync_hook({
         let google = google.clone();
         move || google.request_sync()
     });
-    let ringer = ringing::Ringer::install(&ui, store.clone(), dash.clone());
+    let ringer = ringing::Ringer::install(&ui, store.clone(), dash.clone(), leaf.clone());
     let weather = weather::WeatherController::install(&ui, store.clone());
     dash.set_location_hook({
         let w = weather.clone();
@@ -423,7 +426,7 @@ fn main() -> anyhow::Result<()> {
             ui.set_day_progress(now.num_seconds_from_midnight() as f32 / 86_400.0);
             dash.tick(&ui);
             google.tick(&ui, &dash);
-            news.tick(&ui);
+            leaf.tick(&ui);
             ringer.tick(&ui);
             weather.tick(&ui);
             assistant.tick(&ui);
@@ -442,12 +445,123 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
+    let open_on = display::OpenOn::parse(
+        store
+            .get_setting("display_target")?
+            .as_deref()
+            .unwrap_or("auto"),
+    );
+    let layout_pref = Rc::new(Cell::new(display::LayoutPref::parse(
+        store.get_setting("layout")?.as_deref().unwrap_or("auto"),
+    )));
+    let text_size = Rc::new(Cell::new(display::TextSize::parse(
+        store
+            .get_setting("text_size")?
+            .as_deref()
+            .unwrap_or("normal"),
+    )));
+    let cli_layout = display::parse_layout(&args);
+    let cli_monitor = display::parse_monitor(&args);
+    let on_deck_panel = Rc::new(Cell::new(false));
+
+    let apply_layout = {
+        let layout_pref = layout_pref.clone();
+        let text_size = text_size.clone();
+        let on_deck_panel = on_deck_panel.clone();
+        move |ui: &AppWindow| {
+            let eff = cli_layout.unwrap_or(layout_pref.get());
+            let deck = match eff {
+                display::LayoutPref::Auto => on_deck_panel.get(),
+                display::LayoutPref::Deck => true,
+                display::LayoutPref::Desk => false,
+            };
+            let theme = ui.global::<Theme>();
+            theme.set_deck(deck);
+            theme.set_text_scale(text_size.get().scale());
+            ui.invoke_update_unit();
+        }
+    };
+
+    {
+        let dg = ui.global::<Display>();
+        dg.set_open_on(open_on.as_str().into());
+        dg.set_layout(layout_pref.get().as_str().into());
+        dg.set_text_size(text_size.get().as_str().into());
+    }
+    apply_layout(&ui);
+
+    {
+        let weak = ui.as_weak();
+        let store = store.clone();
+        let layout_pref = layout_pref.clone();
+        let text_size = text_size.clone();
+        let on_deck_panel = on_deck_panel.clone();
+        let apply_layout = apply_layout.clone();
+        let cli_monitor = cli_monitor.clone();
+        ui.global::<Display>().on_save(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let dg = ui.global::<Display>();
+            let new_open_on = display::OpenOn::parse(dg.get_open_on().as_str());
+            let new_layout = display::LayoutPref::parse(dg.get_layout().as_str());
+            let new_text = display::TextSize::parse(dg.get_text_size().as_str());
+            for (k, v) in [
+                ("display_target", new_open_on.as_str()),
+                ("layout", new_layout.as_str()),
+                ("text_size", new_text.as_str()),
+            ] {
+                if let Err(e) = store.set_setting(k, v) {
+                    tracing::warn!(setting = k, "saving display setting failed: {e}");
+                }
+            }
+            layout_pref.set(new_layout);
+            text_size.set(new_text);
+            apply_layout(&ui);
+
+            if !windowed {
+                let w2 = ui.as_weak();
+                let odp = on_deck_panel.clone();
+                let al = apply_layout.clone();
+                display::go_fullscreen(&ui, cli_monitor.clone(), new_open_on, false, move |is_deck, placed_deck| {
+                    odp.set(placed_deck);
+                    if let Some(ui) = w2.upgrade() {
+                        let status = if !is_deck {
+                            "NOT A STEAM DECK"
+                        } else if placed_deck {
+                            "STEAM DECK DETECTED · ON ITS SCREEN"
+                        } else {
+                            "STEAM DECK DETECTED · ON THE MAIN SCREEN"
+                        };
+                        ui.global::<Display>().set_status(status.into());
+                        al(&ui);
+                    }
+                });
+            }
+        });
+    }
+
     if windowed {
         if let Some((w, h)) = display::parse_size(&args) {
             ui.window().set_size(slint::LogicalSize::new(w, h));
         }
-    } else {
-        display::go_fullscreen(&ui, display::parse_monitor(&args));
+    }
+    {
+        let weak = ui.as_weak();
+        let odp = on_deck_panel.clone();
+        let al = apply_layout.clone();
+        display::go_fullscreen(&ui, cli_monitor, open_on, windowed, move |is_deck, placed_deck| {
+            odp.set(placed_deck);
+            if let Some(ui) = weak.upgrade() {
+                let status = if !is_deck {
+                    "NOT A STEAM DECK"
+                } else if placed_deck {
+                    "STEAM DECK DETECTED · ON ITS SCREEN"
+                } else {
+                    "STEAM DECK DETECTED · ON THE MAIN SCREEN"
+                };
+                ui.global::<Display>().set_status(status.into());
+                al(&ui);
+            }
+        });
     }
     ui.run()?;
     Ok(())

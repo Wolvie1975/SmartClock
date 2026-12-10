@@ -42,11 +42,13 @@ cargo test -p smart-clock -- --ignored --nocapture     # live: full assistant lo
 | `crates/app/src/main.rs` | Startup, 4 Hz tick, idle, theme, quit, app id |
 | `crates/news/src/lib.rs` | Google News RSS fetch/parser, age labels, HTTPS link validation |
 | `crates/app/src/news_task.rs` | 15-minute refresh, offline cache hydration, and UI-thread rendering |
+| `crates/app/src/leaf.rs`, `leaf_task.rs`, `email.rs` | Nissan Leaf charging estimate from My-Dashboard, alerts, takeover, SMTP email |
+| `crates/app/src/display.rs` | Steam Deck detection, monitor target resolution, `--size`, `--layout` |
 | `crates/app/src/dashboard.rs` | Dashboard columns, command bar, location / ask hooks |
-| `crates/app/src/ringing.rs`, `sound.rs` | Timer takeover, alarm ringing, snooze; synthesized tones via cpal |
+| `crates/app/src/ringing.rs`, `sound.rs` | Timer takeover, alarm ringing, Leaf takeover, snooze; synthesized tones via cpal |
 | `crates/app/src/weather.rs` | Open-Meteo fetch, geocoding, cache, panel view, text summary for the model |
 | `crates/app/src/assistant.rs`, `tools.rs` | Answer card + conversations; model loop; tools wired to `actions::apply` |
-| `crates/app/ui/*.slint` | `app` (window, header), `dashboard`, `widgets/news-column`, `assistant`, `takeover`, `weather`, `state` (globals `Dash`, `Ring`, `Weather`, `Chat`), `theme` |
+| `crates/app/ui/*.slint` | `app` (window, header), `dashboard`, `widgets/{news-column,leaf-column}`, `assistant`, `takeover`, `weather`, `settings`, `state` (globals `Dash`, `Ring`, `Weather`, `Chat`, `Leaf`, `Display`), `theme` |
 | `scripts/install-local.sh`, `data/` | App-menu install, launcher template, icon |
 
 ## Lessons from this session (avoid repeating)

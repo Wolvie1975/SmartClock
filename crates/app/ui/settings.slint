@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { TextButton, Check } from "widgets/controls.slint";
 import { ClockDisplay } from "widgets/clock-faces.slint";
+import { Leaf, Display } from "state.slint";
 import { Slider } from "std-widgets.slint";
 
 component ClockFaceOption inherits Rectangle {
@@ -93,7 +94,7 @@ export component SettingsScreen inherits Rectangle {
         Label {
             text: "SETTINGS";
             color: Theme.text;
-            font-size: 24 * Theme.u;
+            font-size: Theme.title(24);
             font-weight: 600;
         }
 
@@ -164,6 +165,81 @@ export component SettingsScreen inherits Rectangle {
                 width: fl.width;
                 spacing: 20 * Theme.u;
 
+        // DISPLAY
+        Rectangle {
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.panel;
+            border-radius: 8 * Theme.u;
+
+            VerticalLayout {
+                padding: 20 * Theme.u;
+                spacing: 12 * Theme.u;
+                Label { text: "DISPLAY"; color: Theme.muted; }
+
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "OPEN ON"; color: Theme.muted; vertical-alignment: center; }
+                    TextButton {
+                        text: "AUTO";
+                        primary: Display.open-on == "auto";
+                        clicked => { Display.open-on = "auto"; root.save-status = "UNSAVED CHANGES"; }
+                    }
+                    TextButton {
+                        text: "STEAM DECK SCREEN";
+                        primary: Display.open-on == "deck";
+                        clicked => { Display.open-on = "deck"; root.save-status = "UNSAVED CHANGES"; }
+                    }
+                    TextButton {
+                        text: "MAIN SCREEN";
+                        primary: Display.open-on == "main";
+                        clicked => { Display.open-on = "main"; root.save-status = "UNSAVED CHANGES"; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "LAYOUT"; color: Theme.muted; vertical-alignment: center; }
+                    TextButton {
+                        text: "AUTO";
+                        primary: Display.layout == "auto";
+                        clicked => { Display.layout = "auto"; root.save-status = "UNSAVED CHANGES"; }
+                    }
+                    TextButton {
+                        text: "DESK";
+                        primary: Display.layout == "desk";
+                        clicked => { Display.layout = "desk"; root.save-status = "UNSAVED CHANGES"; }
+                    }
+                    TextButton {
+                        text: "DECK";
+                        primary: Display.layout == "deck";
+                        clicked => { Display.layout = "deck"; root.save-status = "UNSAVED CHANGES"; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "TEXT SIZE"; color: Theme.muted; vertical-alignment: center; }
+                    TextButton {
+                        text: "NORMAL";
+                        primary: Display.text-size == "normal";
+                        clicked => { Display.text-size = "normal"; root.save-status = "UNSAVED CHANGES"; }
+                    }
+                    TextButton {
+                        text: "LARGE";
+                        primary: Display.text-size == "large";
+                        clicked => { Display.text-size = "large"; root.save-status = "UNSAVED CHANGES"; }
+                    }
+                }
+
+                Label {
+                    text: Display.status;
+                    color: Theme.muted;
+                    overflow: elide;
+                }
+            }
+        }
+
         Rectangle {
             border-width: 1px;
             border-color: Theme.line;
@@ -194,10 +270,10 @@ export component SettingsScreen inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
-                    Label { width: 130 * Theme.u; text: "FROM"; color: Theme.muted; vertical-alignment: center; }
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "FROM"; color: Theme.muted; vertical-alignment: center; }
                     Rectangle {
                         horizontal-stretch: 1;
-                        min-height: 36 * Theme.u;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
                         background: Theme.bg;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -218,7 +294,7 @@ export component SettingsScreen inherits Rectangle {
                     Label { text: "TO"; color: Theme.muted; vertical-alignment: center; }
                     Rectangle {
                         horizontal-stretch: 1;
-                        min-height: 36 * Theme.u;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
                         background: Theme.bg;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -239,7 +315,7 @@ export component SettingsScreen inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
-                    Label { width: 130 * Theme.u; text: "DIM LEVEL"; color: Theme.muted; vertical-alignment: center; }
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "DIM LEVEL"; color: Theme.muted; vertical-alignment: center; }
                     Slider {
                         horizontal-stretch: 1;
                         minimum: 0;
@@ -257,10 +333,215 @@ export component SettingsScreen inherits Rectangle {
             }
         }
 
+        // LEAF CHARGING
+        Rectangle {
+            border-width: 1px;
+            border-color: Theme.line;
+            background: Theme.panel;
+            border-radius: 8 * Theme.u;
+
+            VerticalLayout {
+                padding: 20 * Theme.u;
+                spacing: 16 * Theme.u;
+                Label { text: "LEAF CHARGING"; color: Theme.muted; }
+
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "MY-DASHBOARD URL"; color: Theme.muted; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
+                        background: Theme.bg;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 4 * Theme.u;
+                        TextInput {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            vertical-alignment: center;
+                            text: Leaf.url;
+                            edited => {
+                                Leaf.url = self.text;
+                                root.save-status = "UNSAVED CHANGES";
+                            }
+                            color: Theme.text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "SMTP HOST"; color: Theme.muted; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
+                        background: Theme.bg;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 4 * Theme.u;
+                        TextInput {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            vertical-alignment: center;
+                            text: Leaf.smtp-host;
+                            edited => {
+                                Leaf.smtp-host = self.text;
+                                root.save-status = "UNSAVED CHANGES";
+                            }
+                            color: Theme.text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "PORT"; color: Theme.muted; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
+                        background: Theme.bg;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 4 * Theme.u;
+                        TextInput {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            vertical-alignment: center;
+                            text: Leaf.smtp-port;
+                            edited => {
+                                Leaf.smtp-port = self.text;
+                                root.save-status = "UNSAVED CHANGES";
+                            }
+                            color: Theme.text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "USERNAME"; color: Theme.muted; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
+                        background: Theme.bg;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 4 * Theme.u;
+                        TextInput {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            vertical-alignment: center;
+                            text: Leaf.smtp-user;
+                            edited => {
+                                Leaf.smtp-user = self.text;
+                                root.save-status = "UNSAVED CHANGES";
+                            }
+                            color: Theme.text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "APP PASSWORD"; color: Theme.muted; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
+                        background: Theme.bg;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 4 * Theme.u;
+                        TextInput {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            vertical-alignment: center;
+                            input-type: password;
+                            text: Leaf.smtp-password;
+                            edited => {
+                                Leaf.smtp-password = self.text;
+                                root.save-status = "UNSAVED CHANGES";
+                            }
+                            color: Theme.text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "FROM"; color: Theme.muted; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
+                        background: Theme.bg;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 4 * Theme.u;
+                        TextInput {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            vertical-alignment: center;
+                            text: Leaf.email-from;
+                            edited => {
+                                Leaf.email-from = self.text;
+                                root.save-status = "UNSAVED CHANGES";
+                            }
+                            color: Theme.text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "TO"; color: Theme.muted; vertical-alignment: center; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
+                        background: Theme.bg;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 4 * Theme.u;
+                        TextInput {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            vertical-alignment: center;
+                            text: Leaf.email-to;
+                            edited => {
+                                Leaf.email-to = self.text;
+                                root.save-status = "UNSAVED CHANGES";
+                            }
+                            color: Theme.text;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8 * Theme.u;
+                    Check {
+                        checked: Leaf.email-alerts;
+                        toggled => {
+                            Leaf.email-alerts = !Leaf.email-alerts;
+                            root.save-status = "UNSAVED CHANGES";
+                        }
+                    }
+                    Label {
+                        text: "EMAIL \"5 MIN LEFT\" AND \"DONE\" ALERTS";
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    Label { width: Theme.deck ? 220 * Theme.u : 130 * Theme.u; text: "STATUS"; color: Theme.muted; vertical-alignment: center; }
+                    Label { text: Leaf.status; color: Theme.accent-text; vertical-alignment: center; overflow: elide; }
+                }
+                HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    TextButton {
+                        text: "SEND TEST EMAIL";
+                        clicked => { Leaf.send-test-email(); }
+                    }
+                    Label { text: Leaf.email-status; color: Theme.accent-text; vertical-alignment: center; overflow: elide; }
+                }
+            }
+        }
+
         Label {
             text: "AI & MODELS";
             color: Theme.text;
-            font-size: 24 * Theme.u;
+            font-size: Theme.title(24);
             font-weight: 600;
         }
 
@@ -283,12 +564,12 @@ export component SettingsScreen inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
                     Label {
-                        width: 130 * Theme.u;
+                        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
                         text: "URL";
                         color: Theme.muted;
                     }
                     Rectangle {
-                        min-height: 36 * Theme.u;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
                         background: Theme.bg;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -309,12 +590,12 @@ export component SettingsScreen inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
                     Label {
-                        width: 130 * Theme.u;
+                        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
                         text: "MODEL";
                         color: Theme.muted;
                     }
                     Rectangle {
-                        min-height: 36 * Theme.u;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
                         background: Theme.bg;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -335,7 +616,7 @@ export component SettingsScreen inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
                     Label {
-                        width: 130 * Theme.u;
+                        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
                         text: "STATUS";
                         color: Theme.muted;
                     }
@@ -366,12 +647,12 @@ export component SettingsScreen inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
                     Label {
-                        width: 130 * Theme.u;
+                        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
                         text: "PROVIDER";
                         color: Theme.muted;
                     }
                     Rectangle {
-                        min-height: 36 * Theme.u;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
                         background: Theme.bg;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -392,12 +673,12 @@ export component SettingsScreen inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
                     Label {
-                        width: 130 * Theme.u;
+                        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
                         text: "MODEL";
                         color: Theme.muted;
                     }
                     Rectangle {
-                        min-height: 36 * Theme.u;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
                         background: Theme.bg;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -418,12 +699,12 @@ export component SettingsScreen inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
                     Label {
-                        width: 130 * Theme.u;
+                        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
                         text: "API KEY";
                         color: Theme.muted;
                     }
                     Rectangle {
-                        min-height: 36 * Theme.u;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
                         background: Theme.bg;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -445,7 +726,7 @@ export component SettingsScreen inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
                     Label {
-                        width: 130 * Theme.u;
+                        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
                         text: "STATUS";
                         color: Theme.muted;
                     }
@@ -486,12 +767,12 @@ export component SettingsScreen inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
                     Label {
-                        width: 130 * Theme.u;
+                        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
                         text: "GOOGLE CLIENT ID";
                         color: Theme.muted;
                     }
                     Rectangle {
-                        min-height: 36 * Theme.u;
+                        min-height: Theme.deck ? Theme.touch : 36 * Theme.u;
                         background: Theme.bg;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -596,6 +877,8 @@ export component SettingsScreen inherits Rectangle {
                             root.night-end,
                             root.night-dim
                         );
+                        Leaf.save-settings();
+                        Display.save();
                     }
                 }
             }

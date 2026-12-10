@@ -3,9 +3,9 @@ import { Label } from "widgets/label.slint";
 import { ClockDisplay } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
 import { TextButton, Toggle, Check } from "widgets/controls.slint";
-import { Dash, TimerRow, AlarmRow, ReminderRow, NewsItem } from "state.slint";
+import { Dash, TimerRow, AlarmRow, ReminderRow, NewsItem, Leaf } from "state.slint";
 import { WeatherPanel } from "weather.slint";
-import { NewsColumn } from "widgets/news-column.slint";
+import { LeafColumn } from "widgets/leaf-column.slint";
 
 // ---------------------------------------------------------------------------
 // Columns
@@ -32,7 +32,7 @@ component Column inherits Rectangle {
                 clicked => { root.add(); }
             }
         }
-        Rectangle { height: 12 * Theme.u; }
+        Rectangle { height: Theme.deck ? 8 * Theme.u : 12 * Theme.u; }
         Rectangle { height: Theme.hairline; background: Theme.line; }
         @children
     }
@@ -41,6 +41,7 @@ component Column inherits Rectangle {
 component Empty inherits Label {
     height: 56 * Theme.u;
     vertical-alignment: center;
+    overflow: elide;
 }
 
 component RowLine inherits Rectangle {
@@ -68,7 +69,7 @@ component TimerItem inherits Rectangle {
             Text {
                 text: item.name;
                 font-family: Theme.sans;
-                font-size: 18 * Theme.u;
+                font-size: Theme.body(18);
                 color: Theme.text;
                 overflow: elide;
             }
@@ -78,7 +79,7 @@ component TimerItem inherits Rectangle {
             text: item.remaining;
             min-width: 112 * Theme.u;
             font-family: Theme.mono;
-            font-size: 34 * Theme.u;
+            font-size: Theme.value(34);
             font-weight: 300;
             color: item.paused ? Theme.muted : Theme.text;
             horizontal-alignment: right;
@@ -121,7 +122,7 @@ component AlarmItem inherits Rectangle {
             Text {
                 text: item.time;
                 font-family: Theme.mono;
-                font-size: 34 * Theme.u;
+                font-size: Theme.value(34);
                 font-weight: 300;
                 color: root.fg;
                 vertical-alignment: center;
@@ -135,7 +136,7 @@ component AlarmItem inherits Rectangle {
             Label { text: item.days; }
             if item.label != "": Text {
                 text: item.label;
-                font-size: 15 * Theme.u;
+                font-size: Theme.small(15);
                 color: root.fg;
                 overflow: elide;
             }
@@ -158,7 +159,7 @@ component AlarmItem inherits Rectangle {
 
 component ReminderItem inherits Rectangle {
     in property <ReminderRow> item;
-    height: 64 * Theme.u;
+    height: Theme.deck ? 80 * Theme.u : 64 * Theme.u;
 
     HorizontalLayout {
         spacing: 6 * Theme.u;
@@ -174,7 +175,7 @@ component ReminderItem inherits Rectangle {
             spacing: 6 * Theme.u;
             Text {
                 text: item.text;
-                font-size: 17 * Theme.u;
+                font-size: Theme.body(17);
                 color: item.done ? Theme.muted : Theme.text;
                 overflow: elide;
             }
@@ -259,7 +260,7 @@ component AnswerCard inherits Rectangle {
                 if Dash.answer-text != "": Text {
                     text: Dash.answer-text;
                     font-family: Theme.sans;
-                    font-size: 20 * Theme.u;
+                    font-size: Theme.title(20);
                     color: Theme.text;
                     wrap: word-wrap;
                 }
@@ -278,7 +279,7 @@ component AnswerCard inherits Rectangle {
 // Command bar
 
 component CommandBar inherits Rectangle {
-    height: 60 * Theme.u;
+    height: Theme.deck ? 64 * Theme.u : 60 * Theme.u;
     background: Theme.panel;
     border-width: Theme.hairline;
     border-color: input.has-focus ? Theme.accent-fill : Theme.line;
@@ -297,7 +298,7 @@ component CommandBar inherits Rectangle {
         Text {
             text: "›";
             font-family: Theme.mono;
-            font-size: 22 * Theme.u;
+            font-size: Theme.title(22);
             color: Theme.accent-text;
             vertical-alignment: center;
         }
@@ -308,7 +309,7 @@ component CommandBar inherits Rectangle {
                 height: parent.height;
                 text <=> Dash.command;
                 font-family: Theme.mono;
-                font-size: 18 * Theme.u;
+                font-size: Theme.body(18);
                 color: Theme.text;
                 selection-background-color: Theme.accent-fill;
                 selection-foreground-color: Theme.on-accent;
@@ -323,7 +324,7 @@ component CommandBar inherits Rectangle {
                 height: parent.height;
                 text: "TIMER 20M · ALARM 7AM WEEKDAYS · OR ASK ANYTHING";
                 font-family: Theme.mono;
-                font-size: 16 * Theme.u;
+                font-size: Theme.small(16);
                 color: Theme.muted;
                 vertical-alignment: center;
             }
@@ -379,7 +380,7 @@ export component Dashboard inherits Rectangle {
     }
 
     property <length> side-pad: Theme.page-pad;
-    property <length> weather-width: 640 * Theme.u;
+    property <length> weather-width: Theme.deck ? 560 * Theme.u : 640 * Theme.u;
     property <length> clock-room:
         (root.width - 2 * root.side-pad) / 2;
     property <length> dashboard-clock-size:
@@ -389,17 +390,17 @@ export component Dashboard inherits Rectangle {
     VerticalLayout {
         padding-left: Theme.page-pad;
         padding-right: Theme.page-pad;
-        padding-top: 20 * Theme.u;
-        padding-bottom: 32 * Theme.u;
-        spacing: 20 * Theme.u;
+        padding-top: Theme.deck ? 16 * Theme.u : 20 * Theme.u;
+        padding-bottom: Theme.deck ? 24 * Theme.u : 32 * Theme.u;
+        spacing: Theme.deck ? 16 * Theme.u : 20 * Theme.u;
 
         top-row := Rectangle {
             width: parent.width;
-            height: 560 * Theme.u;
+            height: Theme.deck ? 232 * Theme.u : 560 * Theme.u;
 
             weather := WeatherPanel {
                 width: root.weather-width;
-                height: parent.height - 48 * Theme.u;
+                height: Theme.deck ? parent.height : parent.height - 48 * Theme.u;
                 x: parent.width / 2 + (parent.width / 2 - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 clip: true;
@@ -414,7 +415,7 @@ export component Dashboard inherits Rectangle {
                 Label {
                     horizontal-stretch: 1;
                     text: root.date-label;
-                    font-size: 15 * Theme.u;
+                    font-size: Theme.small(15);
                     letter-spacing: 1.8 * Theme.u;
                     color: Theme.muted;
                     horizontal-alignment: center;
@@ -444,13 +445,13 @@ export component Dashboard inherits Rectangle {
             }
         }
 
-        DayTimeline {
+        if !Theme.deck: DayTimeline {
             progress: root.day-progress;
             markers: Dash.markers;
         }
 
-        // Timers · Alarms · Reminders · News
-        HorizontalLayout {
+        // Timers · Alarms · Reminders · News (or Leaf)
+        if !Theme.deck: HorizontalLayout {
             vertical-stretch: 1;
             spacing: 0;
 
@@ -502,12 +503,76 @@ export component Dashboard inherits Rectangle {
                 }
             }
             Rectangle { width: Theme.hairline; background: Theme.line; }
-            NewsColumn {
+            LeafColumn {
                 horizontal-stretch: 1;
-                items: root.news-items;
-                footer: root.news-footer;
-                offline: root.news-offline;
-                open-story(url) => { root.open-news(url); }
+            }
+        }
+
+        // Deck 2x2 grid
+        if Theme.deck: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 16 * Theme.u;
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 16 * Theme.u;
+                Column {
+                    width: (parent.width - 32 * Theme.u - Theme.hairline) / 2;
+                    title: "TIMERS";
+                    count: Dash.timers.length;
+                    add => { root.prefill("timer "); }
+                    dtl := Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: dtl.width;
+                            alignment: start;
+                            for t in Dash.timers: TimerItem { item: t; }
+                            if Dash.timers.length == 0: Empty { text: "NONE · TRY “TEA TIMER 4M”"; }
+                        }
+                    }
+                }
+                Rectangle { width: Theme.hairline; background: Theme.line; }
+                Column {
+                    width: (parent.width - 32 * Theme.u - Theme.hairline) / 2;
+                    title: "ALARMS";
+                    count: Dash.alarms.length;
+                    add => { root.prefill("alarm "); }
+                    dal := Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: dal.width;
+                            alignment: start;
+                            for a in Dash.alarms: AlarmItem { item: a; }
+                            if Dash.alarms.length == 0: Empty { text: "NONE · TRY “ALARM 7AM WEEKDAYS”"; }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: Theme.hairline; background: Theme.line; }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 16 * Theme.u;
+                Column {
+                    width: (parent.width - 32 * Theme.u - Theme.hairline) / 2;
+                    title: "REMINDERS";
+                    count: Dash.open-reminders;
+                    add => { root.prefill("remind me to "); }
+                    drl := Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: drl.width;
+                            alignment: start;
+                            for r in Dash.reminders: ReminderItem { item: r; }
+                            if Dash.reminders.length == 0: Empty { text: "NONE · TRY “REMIND ME TO …”"; }
+                        }
+                    }
+                }
+                Rectangle { width: Theme.hairline; background: Theme.line; }
+                LeafColumn {
+                    width: (parent.width - 32 * Theme.u - Theme.hairline) / 2;
+                }
             }
         }
 

@@ -180,3 +180,45 @@ export global Chat {
     callback undo();
     callback stop();
 }
+
+// Nissan Leaf charging status (My-Dashboard).
+export global Leaf {
+    in property <bool> active;            // charging or done -> swap News for Leaf
+    in property <string> state;           // off | idle | offline | charging | done
+    in property <float> start; in property <float> now; in property <float> target;  // 0..1
+    in property <string> pct; in property <string> pct-sub;
+    in property <string> badge; in property <string> headline;
+    in property <string> line2; in property <string> line3;
+    in property <string> footer; in property <string> warning;
+    in property <string> strip-pct; in property <string> strip-stop; in property <string> strip-left;
+
+    // Takeover
+    in property <string> takeover-pct;    // "85%"
+    in property <string> takeover-detail; // "REACHED AT 12:10 AM · PLUGGED IN 9:11 PM AT 34%"
+    in property <int> autostop-min: 10;
+    callback charger-off();
+
+    // Notice banner
+    in property <string> notice;          // "" = hidden
+    callback notice-close();
+
+    // Settings
+    in-out property <string> url;
+    in-out property <string> smtp-host; in-out property <string> smtp-port;
+    in-out property <string> smtp-user; in-out property <string> smtp-password;
+    in-out property <string> email-from; in-out property <string> email-to;
+    in-out property <bool> email-alerts;
+    in property <string> status;          // "CONNECTED · UPDATED 10:20 PM" / "CAN'T REACH MY-DASHBOARD" / "OFF"
+    in property <string> email-status;
+    callback save-settings();
+    callback send-test-email();
+}
+
+// Display & Steam Deck layout settings.
+export global Display {
+    in-out property <string> open-on: "auto";     // auto | deck | main
+    in-out property <string> layout: "auto";      // auto | desk | deck
+    in-out property <string> text-size: "normal"; // normal | large
+    in property <string> status: "NOT A STEAM DECK";
+    callback save();
+}

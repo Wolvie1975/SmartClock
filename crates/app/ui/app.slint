@@ -4,14 +4,15 @@ import { IdleScreen } from "idle.slint";
 import { Dashboard } from "dashboard.slint";
 import { AssistantScreen } from "assistant.slint";
 import { SettingsScreen } from "settings.slint";
-import { TimerTakeover, AlarmTakeover } from "takeover.slint";
-import { NewsItem } from "state.slint";
+import { TimerTakeover, AlarmTakeover, LeafTakeover } from "takeover.slint";
+import { TextButton } from "widgets/controls.slint";
+import { NewsItem, Leaf } from "state.slint";
 
 export { Theme }
-export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, NewsItem } from "state.slint";
+export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, NewsItem, Leaf, Display } from "state.slint";
 
 export enum Screen { idle, dashboard, assistant, settings }
-export enum Overlay { none, timer, alarm }
+export enum Overlay { none, timer, alarm, leaf }
 
 component Tab inherits Rectangle {
     in property <string> text;
@@ -43,9 +44,15 @@ export component AppWindow inherits Window {
     background: Theme.bg;
     default-font-family: Theme.sans;
 
-    init => { Theme.u = min(self.width / 1920, self.height / 1080); }
-    changed width => { Theme.u = min(self.width / 1920, self.height / 1080); }
-    changed height => { Theme.u = min(self.width / 1920, self.height / 1080); }
+    public function update-unit() {
+        Theme.u = Theme.deck
+            ? min(self.width / 1280, self.height / 800)
+            : min(self.width / 1920, self.height / 1080);
+    }
+
+    init => { self.update-unit(); }
+    changed width => { self.update-unit(); }
+    changed height => { self.update-unit(); }
 
     in-out property <Screen> screen: Screen.dashboard;
     in-out property <Overlay> overlay: Overlay.none;
@@ -265,6 +272,46 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Leaf notice banner (on top of screen content, below overlays).
+    if Leaf.notice != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (root.screen != Screen.idle ? 64 * Theme.u : 0px) + 16 * Theme.u;
+        width: 640 * Theme.u;
+        height: Theme.deck ? 56 * Theme.u : 48 * Theme.u;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 4 * Theme.u;
+        opacity: root.screen == Screen.idle && root.night-mode ? (1.0 - root.night-dim) : 1.0;
+
+        // 2u accent top edge
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: 2 * Theme.u;
+            background: Theme.accent-fill;
+        }
+
+        HorizontalLayout {
+            padding-left: 16 * Theme.u;
+            padding-right: 8 * Theme.u;
+            spacing: 12 * Theme.u;
+            Label { text: "LEAF"; color: Theme.accent-text; vertical-alignment: center; }
+            Label {
+                horizontal-stretch: 1;
+                text: Leaf.notice;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            TextButton {
+                text: "×";
+                clicked => { Leaf.notice-close(); }
+            }
+        }
+    }
+
     // Overlays cover everything, including the idle screen, and swallow input
     // so nothing underneath can be clicked.
     if root.overlay != Overlay.none: Rectangle {
@@ -272,5 +319,6 @@ export component AppWindow inherits Window {
         TouchArea { }
         if root.overlay == Overlay.timer: TimerTakeover { }
         if root.overlay == Overlay.alarm: AlarmTakeover { }
+        if root.overlay == Overlay.leaf: LeafTakeover { }
     }
 }

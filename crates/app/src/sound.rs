@@ -15,6 +15,8 @@ pub enum Pattern {
     Alarm,
     /// Three short beeps every second.
     Timer,
+    /// Two soft bell notes every 4 s (Leaf charge done).
+    Chime,
 }
 
 struct Shared {
@@ -141,6 +143,15 @@ fn synth(pattern: Pattern, t: f32) -> f32 {
                 .iter()
                 .map(|start| beep(p - start, 1046.5))
                 .sum()
+        }
+        Pattern::Chime => {
+            let p = t % 4.0;
+            0.6 * bell(p, 784.0)
+                + if p >= 0.3 {
+                    0.6 * bell(p - 0.3, 988.0)
+                } else {
+                    0.0
+                }
         }
     }
 }

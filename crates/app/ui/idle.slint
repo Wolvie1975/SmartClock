@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { ClockDisplay } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
-import { Dash } from "state.slint";
+import { Dash, Leaf } from "state.slint";
 
 // Screensaver: huge clock, one info strip, day timeline. No controls.
 export component IdleScreen inherits Rectangle {
@@ -47,12 +47,12 @@ export component IdleScreen inherits Rectangle {
             spacing: 0;
 
             HorizontalLayout {
-                height: 24 * Theme.u;
-                Label { text: root.date-label; color: Theme.text; }
+                height: Theme.deck ? 32 * Theme.u : 24 * Theme.u;
+                Label { text: root.date-label; color: Theme.text; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                Label { text: root.tz-label; }
-                Rectangle { width: 32 * Theme.u; }
-                Label { text: root.week-label; }
+                if !Theme.deck: Label { text: root.tz-label; vertical-alignment: center; }
+                if !Theme.deck: Rectangle { width: 32 * Theme.u; }
+                Label { text: root.week-label; vertical-alignment: center; }
             }
 
             Rectangle { vertical-stretch: 1; }
@@ -81,10 +81,63 @@ export component IdleScreen inherits Rectangle {
 
             Rectangle { vertical-stretch: 1; }
 
+            if Leaf.active: VerticalLayout {
+                spacing: 0;
+                HorizontalLayout {
+                    height: 20 * Theme.u;
+                    spacing: 16 * Theme.u;
+                    alignment: start;
+
+                    // Mini charge bar
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 160 * Theme.u;
+                        height: 10 * Theme.u;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 3 * Theme.u;
+                        Rectangle {
+                            x: 0;
+                            y: 0;
+                            width: parent.width * clamp(Leaf.start, 0.0, 1.0);
+                            height: parent.height;
+                            background: Theme.line;
+                        }
+                        Rectangle {
+                            x: parent.width * clamp(Leaf.start, 0.0, 1.0);
+                            y: 0;
+                            width: parent.width * max(0.0, clamp(Leaf.now, 0.0, 1.0) - clamp(Leaf.start, 0.0, 1.0));
+                            height: parent.height;
+                            background: Theme.accent-fill;
+                        }
+                        Rectangle {
+                            x: parent.width * clamp(Leaf.target, 0.0, 1.0) - 1 * Theme.u;
+                            y: -3 * Theme.u;
+                            width: 2 * Theme.u;
+                            height: parent.height + 6 * Theme.u;
+                            background: Theme.text;
+                        }
+                    }
+
+                    Label { text: Leaf.strip-pct; color: Theme.text; vertical-alignment: center; }
+                    Label { text: "·"; color: Theme.muted; vertical-alignment: center; }
+                    Label { text: Leaf.strip-stop; color: Theme.accent-text; vertical-alignment: center; }
+                    if Leaf.strip-left != "": Label { text: "·"; color: Theme.muted; vertical-alignment: center; }
+                    if Leaf.strip-left != "": Label { text: Leaf.strip-left; color: Theme.text; vertical-alignment: center; }
+                }
+                Rectangle { height: 16 * Theme.u; }
+            }
+
             Rectangle { height: Theme.hairline; background: Theme.line; }
-            Rectangle { height: 20 * Theme.u; }
-            Label { text: root.info-strip; color: Theme.text; height: 20 * Theme.u; }
-            Rectangle { height: 28 * Theme.u; }
+            Rectangle { height: Theme.deck ? 16 * Theme.u : 20 * Theme.u; }
+            Label {
+                text: root.info-strip;
+                color: Theme.text;
+                height: Theme.deck ? 32 * Theme.u : 20 * Theme.u;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle { height: Theme.deck ? 20 * Theme.u : 28 * Theme.u; }
             DayTimeline { progress: root.day-progress; markers: Dash.markers; }
         }
     }

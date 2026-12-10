@@ -55,7 +55,7 @@ All four are 1920×1080 dark theme, except the states board. Text, colours and s
 `GET {url}/api/snapshot`, read-only:
 - Use a 10 s timeout and poll every **60 s**.
 - `url` is the Settings value, for example `http://127.0.0.1:8080`. Trim it and strip any trailing `/`. An empty URL means the feature is off.
-- Only the `charge` block is used. Ignore other keys and keep them optional in serde.
+- Only the `charge` block is used (`target_pct` and `session`). Ignore other keys (including `charge.reminders`) and keep them optional in serde; Smart Clock always runs its alerts/takeover, with emails gated by `leaf_email_alerts`.
 
 ```json
 {
@@ -271,7 +271,7 @@ At 1920×1080 the columns row is **about 208u tall**. That's 1080 minus the head
 | Readout row | 8u top padding. Left: `pct` in mono at 56u, weight 300, with `pct-sub` under it (Label at 11u). Right, 20u gap, with 6u between lines: `headline` in mono at 20u, weight 500 (done: `accent-text`); `line2` (Label, `text`); `line3` (Label, `muted`). Done: `pct` in `accent-text`. |
 | Charge bar | 8u top margin, 14u tall, 1px `line` border, radius 3u. Fill 0→`start` in `line`; fill `start`→`now` in `accent-fill`; a 2u `text` tick at `target`, running 4u past the top and bottom. |
 | Spacer | stretch |
-| Footer | 44u: `warning` in `text` if it's set, otherwise `footer` in `accent-text`. Elide when too long. |
+| Footer | 24u: `warning` in `text` if it's set, otherwise `footer` in `accent-text`. Elide when too long. |
 
 ### 6.3 Screensaver strip: `idle.slint`
 Inside the drifting rectangle, directly above the existing hairline, add a 20u row followed by a 16u spacer. Show it only `if Leaf.active` (image 2.2). The row has 16u gaps and contains:
@@ -296,8 +296,8 @@ Because it's inside the drift rectangle and under the night-dim overlay, it inhe
 - **Background:** pulse once a second between `Theme.bg` and `Theme.panel` using `Ring.pulse`, the same as the alarm. Don't use the bright accent flash the timer uses.
 
 ### 6.5 Notice banner: `app.slint`
-Add the banner on top of the screen content and below the overlays, so it shows on both the dashboard and the idle screen. Show it `if Leaf.notice != ""`:
-- **Size and position:** 640u wide, 48u tall, centred horizontally, 16u from the top. On the dashboard, put it under the 64u header instead.
+Add the banner on top of the screen content and below the overlays, so it shows on both the dashboard and the idle screen (and dims with `night-mode` / `night-dim` when on the idle screen). Show it `if Leaf.notice != ""`:
+- **Size and position:** 640u wide, 48u tall (`56u` on Deck), centred horizontally, 16u from the top. On the dashboard, put it under the 64u header instead.
 - **Style:** `panel` fill, 1px `line` border, a 2u `accent-fill` top edge, radius 4u.
 - **Content:** `LEAF` (`accent-text`), then the message without its "LEAF " prefix (`text`, elided), then a 44u × close button → `Leaf.notice-close()`.
 
@@ -379,7 +379,7 @@ lettre = { version = "0.11", default-features = false, features = ["builder", "s
 ```
 
 - **Sending:** send on the Leaf runtime, never on the UI thread.
-- **SEND TEST EMAIL:** subject `Smart Clock test email`. The body says that Leaf alerts (5 minutes left, charge done) will arrive like this.
+- **SEND TEST EMAIL:** reads the live `Leaf` form properties (so it works before saving); subject `Smart Clock test email`. The body says that Leaf alerts (5 minutes left, charge done) will arrive like this.
 - **Status:** `Leaf.email-status` shows `SENT` or `FAILED · <short reason>`.
 - **Tests:** a plain-text message builds; a bad address is rejected; sending refuses when email isn't set up.
 

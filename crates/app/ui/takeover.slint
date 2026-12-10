@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
-import { Ring, AlarmPhase } from "state.slint";
+import { Ring, AlarmPhase, Leaf } from "state.slint";
+import { ChargeBar } from "widgets/leaf-column.slint";
 
 // Large takeover button: 88 px tall.
 component BigButton inherits Rectangle {
@@ -25,7 +26,7 @@ component BigButton inherits Rectangle {
         Text {
             text: root.text;
             font-family: Theme.mono;
-            font-size: 22 * Theme.u;
+            font-size: Theme.title(22);
             font-weight: 500;
             letter-spacing: 2 * Theme.u;
             color: root.primary ? Theme.on-accent : root.ink;
@@ -53,7 +54,7 @@ export component TimerTakeover inherits Rectangle {
         Text {
             text: Ring.timer-name;
             font-family: Theme.mono;
-            font-size: 28 * Theme.u;
+            font-size: Theme.value(28);
             letter-spacing: 4 * Theme.u;
             color: root.lit ? Theme.on-accent : Theme.muted;
             horizontal-alignment: center;
@@ -64,7 +65,7 @@ export component TimerTakeover inherits Rectangle {
             accessible-role: text;
             accessible-label: Ring.timer-up ? Ring.timer-name + ": time's up" : Ring.timer-name + ": " + Ring.timer-count + " seconds";
             font-family: Theme.mono;
-            font-size: Ring.timer-up ? 220 * Theme.u : Theme.countdown;
+            font-size: Ring.timer-up ? Theme.display(220) : Theme.countdown;
             font-weight: 300;
             color: Ring.timer-up ? root.ink : Theme.accent-text;
             horizontal-alignment: center;
@@ -125,7 +126,7 @@ export component AlarmTakeover inherits Rectangle {
 
         Label {
             text: Ring.alarm-label;
-            font-size: 22 * Theme.u;
+            font-size: Theme.title(22);
             letter-spacing: 4 * Theme.u;
             color: Theme.text;
             horizontal-alignment: center;
@@ -144,7 +145,7 @@ export component AlarmTakeover inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                Text { text: Ring.alarm-ampm; font-family: Theme.mono; font-size: 56 * Theme.u; color: Theme.accent-text; }
+                Text { text: Ring.alarm-ampm; font-family: Theme.mono; font-size: Theme.display(56); color: Theme.accent-text; }
             }
         }
         // Volume bar + elapsed ringing time
@@ -190,16 +191,16 @@ export component AlarmTakeover inherits Rectangle {
         spacing: 28 * Theme.u;
         padding: Theme.page-pad;
 
-        Label { text: "SNOOZED · " + Ring.alarm-label; font-size: 22 * Theme.u; letter-spacing: 4 * Theme.u; horizontal-alignment: center; }
+        Label { text: "SNOOZED · " + Ring.alarm-label; font-size: Theme.title(22); letter-spacing: 4 * Theme.u; horizontal-alignment: center; }
         Text {
             text: Ring.snooze-countdown;
             font-family: Theme.mono;
-            font-size: 300 * Theme.u;
+            font-size: Theme.display(300);
             font-weight: 300;
             color: Theme.text;
             horizontal-alignment: center;
         }
-        Label { text: Ring.snooze-again; font-size: 20 * Theme.u; color: Theme.text; horizontal-alignment: center; }
+        Label { text: Ring.snooze-again; font-size: Theme.title(20); color: Theme.text; horizontal-alignment: center; }
         Rectangle { height: 12 * Theme.u; }
         HorizontalLayout {
             alignment: center;
@@ -224,12 +225,12 @@ export component AlarmTakeover inherits Rectangle {
         Text {
             text: Ring.greeting;
             font-family: Theme.sans;
-            font-size: 120 * Theme.u;
+            font-size: Theme.display(120);
             font-weight: 500;
             color: Theme.text;
             horizontal-alignment: center;
         }
-        Label { text: Ring.dismissed-note; font-size: 20 * Theme.u; horizontal-alignment: center; }
+        Label { text: Ring.dismissed-note; font-size: Theme.title(20); horizontal-alignment: center; }
         Rectangle { height: 12 * Theme.u; }
         HorizontalLayout {
             alignment: center;
@@ -237,6 +238,88 @@ export component AlarmTakeover inherits Rectangle {
                 text: "DASHBOARD →";
                 clicked => { Ring.alarm-close(); }
             }
+        }
+    }
+}
+
+export component LeafTakeover inherits Rectangle {
+    background: Ring.pulse ? Theme.panel : Theme.bg;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 28 * Theme.u;
+        padding: Theme.page-pad;
+
+        Label {
+            text: "LEAF · CHARGE DONE";
+            font-size: Theme.title(22);
+            letter-spacing: 4 * Theme.u;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: Leaf.takeover-pct;
+            font-family: Theme.mono;
+            font-size: Theme.display(320);
+            font-weight: 300;
+            color: Theme.accent-text;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "TURN THE CHARGER OFF";
+            font-family: Theme.mono;
+            font-size: Theme.display(56);
+            font-weight: 500;
+            letter-spacing: 2 * Theme.u;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 16 * Theme.u;
+            Label {
+                text: Math.round(Leaf.start * 100) + "%";
+                vertical-alignment: center;
+            }
+            ChargeBar {
+                width: 720 * Theme.u;
+                height: 16 * Theme.u;
+                start: Leaf.start;
+                now: Leaf.now;
+                target: Leaf.target;
+            }
+            Label {
+                text: Math.round(Leaf.target * 100) + "%";
+                vertical-alignment: center;
+            }
+        }
+
+        Label {
+            text: Leaf.takeover-detail;
+            font-size: Theme.small(16);
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+
+        Rectangle { height: 12 * Theme.u; }
+
+        HorizontalLayout {
+            alignment: center;
+            BigButton {
+                text: "CHARGER OFF";
+                primary: true;
+                min-width: 420 * Theme.u;
+                clicked => { Leaf.charger-off(); }
+            }
+        }
+
+        Label {
+            text: "CHIME PLAYING · STOPS ON ITS OWN AFTER " + Leaf.autostop-min + " MIN";
+            color: Theme.muted;
+            horizontal-alignment: center;
         }
     }
 }
