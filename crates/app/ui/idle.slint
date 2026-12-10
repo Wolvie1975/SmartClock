@@ -81,49 +81,77 @@ export component IdleScreen inherits Rectangle {
 
             Rectangle { vertical-stretch: 1; }
 
-            if Leaf.active: VerticalLayout {
+            // Leaf strip (always shown: active charge bar/readout, or status when idle/off/offline)
+            VerticalLayout {
                 spacing: 0;
                 HorizontalLayout {
-                    height: 20 * Theme.u;
+                    height: Theme.deck ? 32 * Theme.u : 20 * Theme.u;
                     spacing: 16 * Theme.u;
                     alignment: start;
 
-                    // Mini charge bar
-                    Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        width: 160 * Theme.u;
-                        height: 10 * Theme.u;
-                        border-width: 1px;
-                        border-color: Theme.line;
-                        border-radius: 3 * Theme.u;
+                    if Leaf.active: HorizontalLayout {
+                        spacing: 16 * Theme.u;
+                        alignment: start;
+
+                        // Mini charge bar
                         Rectangle {
-                            x: 0;
-                            y: 0;
-                            width: parent.width * clamp(Leaf.start, 0.0, 1.0);
-                            height: parent.height;
-                            background: Theme.line;
+                            y: (parent.height - self.height) / 2;
+                            width: 160 * Theme.u;
+                            height: 10 * Theme.u;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            border-radius: 3 * Theme.u;
+                            Rectangle {
+                                x: 0;
+                                y: 0;
+                                width: parent.width * clamp(Leaf.start, 0.0, 1.0);
+                                height: parent.height;
+                                background: Theme.line;
+                            }
+                            Rectangle {
+                                x: parent.width * clamp(Leaf.start, 0.0, 1.0);
+                                y: 0;
+                                width: parent.width * max(0.0, clamp(Leaf.now, 0.0, 1.0) - clamp(Leaf.start, 0.0, 1.0));
+                                height: parent.height;
+                                background: Theme.accent-fill;
+                            }
+                            Rectangle {
+                                x: parent.width * clamp(Leaf.target, 0.0, 1.0) - 1 * Theme.u;
+                                y: -3 * Theme.u;
+                                width: 2 * Theme.u;
+                                height: parent.height + 6 * Theme.u;
+                                background: Theme.text;
+                            }
                         }
-                        Rectangle {
-                            x: parent.width * clamp(Leaf.start, 0.0, 1.0);
-                            y: 0;
-                            width: parent.width * max(0.0, clamp(Leaf.now, 0.0, 1.0) - clamp(Leaf.start, 0.0, 1.0));
-                            height: parent.height;
-                            background: Theme.accent-fill;
-                        }
-                        Rectangle {
-                            x: parent.width * clamp(Leaf.target, 0.0, 1.0) - 1 * Theme.u;
-                            y: -3 * Theme.u;
-                            width: 2 * Theme.u;
-                            height: parent.height + 6 * Theme.u;
-                            background: Theme.text;
-                        }
+
+                        Label { text: Leaf.strip-pct; color: Theme.text; vertical-alignment: center; }
+                        Label { text: "·"; color: Theme.muted; vertical-alignment: center; }
+                        Label { text: Leaf.strip-stop; color: Theme.accent-text; vertical-alignment: center; overflow: elide; }
+                        if Leaf.strip-left != "": Label { text: "·"; color: Theme.muted; vertical-alignment: center; }
+                        if Leaf.strip-left != "": Label { text: Leaf.strip-left; color: Theme.text; vertical-alignment: center; overflow: elide; }
                     }
 
-                    Label { text: Leaf.strip-pct; color: Theme.text; vertical-alignment: center; }
-                    Label { text: "·"; color: Theme.muted; vertical-alignment: center; }
-                    Label { text: Leaf.strip-stop; color: Theme.accent-text; vertical-alignment: center; }
-                    if Leaf.strip-left != "": Label { text: "·"; color: Theme.muted; vertical-alignment: center; }
-                    if Leaf.strip-left != "": Label { text: Leaf.strip-left; color: Theme.text; vertical-alignment: center; }
+                    if !Leaf.active: HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        alignment: start;
+                        Label { text: "LEAF"; color: Theme.muted; vertical-alignment: center; }
+                        Label { text: "·"; color: Theme.muted; vertical-alignment: center; }
+                        Label {
+                            text: Leaf.state == "offline"
+                                ? "CAN'T REACH MY-DASHBOARD"
+                                : "READY TO CHARGE";
+                            color: Leaf.state == "idle" ? Theme.text : Theme.muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if Leaf.state != "offline": Label { text: "·"; color: Theme.muted; vertical-alignment: center; }
+                        if Leaf.state != "offline": Label {
+                            text: Leaf.status;
+                            color: Leaf.state == "idle" ? Theme.accent-text : Theme.muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
                 }
                 Rectangle { height: 16 * Theme.u; }
             }

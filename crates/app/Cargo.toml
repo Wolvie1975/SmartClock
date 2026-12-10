@@ -1,6 +1,6 @@
 [package]
 name = "smart-clock"
-version = "0.3.0"
+version = "0.3.1"
 description = "Full-screen smart clock with alarms, timers, reminders, weather, news, and an AI assistant"
 edition.workspace = true
 license.workspace = true
