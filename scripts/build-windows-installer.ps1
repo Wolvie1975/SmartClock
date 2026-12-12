@@ -16,6 +16,10 @@ if (-not $iscc) {
 $version = (Select-String -Path crates\app\Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' |
     Select-Object -First 1).Matches[0].Groups[1].Value
 
+# cargo and ISCC write progress to stderr; Windows PowerShell treats that as an error under
+# 'Stop', so check their exit codes instead.
+$ErrorActionPreference = 'Continue'
+
 Write-Host "Building release binary ($version)..."
 cargo build --release -p smart-clock
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
