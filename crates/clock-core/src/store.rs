@@ -209,8 +209,13 @@ pub struct Store {
 }
 
 impl Store {
-    /// `~/.local/share/smart-clock/clock.db` (respects `$XDG_DATA_HOME`).
+    /// `~/.local/share/smart-clock/clock.db` (respects `$XDG_DATA_HOME`);
+    /// on Windows `%APPDATA%\smart-clock\clock.db`.
     pub fn default_path() -> PathBuf {
+        #[cfg(windows)]
+        if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+            return appdata.join("smart-clock").join("clock.db");
+        }
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())

@@ -1,7 +1,7 @@
 use crate::secrets;
 use crate::{AppWindow, CalendarEventRow, Google};
 use anyhow::{Context, Result};
-use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Local, NaiveDate, Timelike, Utc};
 use clock_core::{
     model::{GoogleTaskUpdate, Reminder},
     Store,
@@ -19,6 +19,7 @@ use tokio::{
     runtime::{Builder, Runtime},
     task::JoinHandle,
 };
+#[cfg(target_os = "linux")]
 use zbus::{Connection, Proxy};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60);
@@ -687,6 +688,12 @@ async fn sync_tasks(
     })
 }
 
+#[cfg(not(target_os = "linux"))]
+async fn goa_calendar_today() -> Result<Vec<CalendarEvent>> {
+    anyhow::bail!("Google Calendar comes from GNOME Online Accounts, which is Linux-only")
+}
+
+#[cfg(target_os = "linux")]
 async fn goa_calendar_today() -> Result<Vec<CalendarEvent>> {
     let connection = Connection::session()
         .await
@@ -756,7 +763,9 @@ async fn goa_calendar_today() -> Result<Vec<CalendarEvent>> {
     GoogleApi::new(&token)?.calendar_today(start, end).await
 }
 
+#[cfg(target_os = "linux")]
 fn local_boundary(date: NaiveDate) -> Result<DateTime<Utc>> {
+    use chrono::{NaiveTime, TimeZone};
     let local = date.and_time(NaiveTime::MIN);
     Local
         .from_local_datetime(&local)
