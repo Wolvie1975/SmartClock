@@ -45,6 +45,20 @@ Uninstalling the RPM removes the binary, desktop entry, and icon. Your user data
 rm -rf ~/.local/share/smart-clock/
 ```
 
+## Windows
+
+Run `smart-clock-<version>-setup.exe`. It installs for your user without admin rights (choose "all users" in the first dialog if you want), adds **Smart Clock** and **Smart Clock (in a Window)** to the Start menu, and can add a desktop icon and start the clock at sign-in.
+
+- Data (alarms, reminders, settings) lives in `%APPDATA%\smart-clock\`; API keys and passwords go in Windows Credential Manager. Uninstalling (Settings → Apps) keeps both.
+- Google Calendar comes from GNOME Online Accounts, so it is not available on Windows. Google Tasks works.
+- Local AI needs [Ollama for Windows](https://ollama.com/download) running.
+
+To build a new installer (needs Rust and Inno Setup 6: `winget install JRSoftware.InnoSetup`), from the repository root in PowerShell:
+
+```powershell
+.\scripts\build-windows-installer.ps1
+```
+
 ## Building a new RPM
 
 From the repository root (requires `cargo-generate-rpm` and the build `-devel` packages listed in `INSTALL.md`):

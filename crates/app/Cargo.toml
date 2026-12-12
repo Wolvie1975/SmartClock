@@ -29,7 +29,6 @@ cpal = "0.18.2"
 futures = "0.3.34"
 google = { version = "0.1.0", path = "../google" }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "hostname", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
-oo7 = "0.7.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -37,7 +36,19 @@ slint = { version = "1.18.1", features = ["unstable-winit-030"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+# Linux: system keyring (Secret Service) and D-Bus (idle inhibit, GNOME Online Accounts).
+[target.'cfg(target_os = "linux")'.dependencies]
+oo7 = "0.7.1"
 zbus = "6.3.0"
+
+# Windows: Credential Manager for secrets, SetThreadExecutionState to keep the screen on.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
 
 [build-dependencies]
 slint-build = "1.18.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

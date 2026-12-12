@@ -1,3 +1,6 @@
+// Release builds on Windows are GUI apps: no console window behind the clock.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use chrono::{Datelike, Local, Timelike};
 use clock_core::Store;
 use slint::{ComponentHandle, Timer, TimerMode};
@@ -12,6 +15,10 @@ mod dashboard;
 mod display;
 mod email;
 mod google_controller;
+#[cfg(target_os = "linux")]
+mod inhibit;
+#[cfg(windows)]
+#[path = "inhibit_windows.rs"]
 mod inhibit;
 mod leaf;
 mod leaf_task;

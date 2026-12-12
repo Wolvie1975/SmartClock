@@ -4,7 +4,9 @@ use oauth2::{
     EndpointNotSet, EndpointSet, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken,
     Scope, TokenResponse, TokenUrl,
 };
-use std::{process::Command, time::Duration};
+#[cfg(target_os = "linux")]
+use std::process::Command;
+use std::time::Duration;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -73,10 +75,13 @@ pub async fn authorize_loopback(
     let redirect_uri = format!("http://127.0.0.1:{}/", listener.local_addr()?.port());
     let pending = begin(client_id, &redirect_uri, scopes)?;
     let (auth_url, expected_state, verifier) = pending.into_parts();
+    #[cfg(target_os = "linux")]
     Command::new("xdg-open")
         .arg(&auth_url)
         .spawn()
         .context("opening the Google consent page with xdg-open")?;
+    #[cfg(not(target_os = "linux"))]
+    open::that_detached(auth_url.as_str()).context("opening the Google consent page")?;
 
     let (mut stream, _) = timeout(Duration::from_secs(300), listener.accept())
         .await
