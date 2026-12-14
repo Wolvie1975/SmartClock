@@ -394,8 +394,9 @@ export component Dashboard inherits Rectangle {
         padding-bottom: Theme.deck ? 24 * Theme.u : 32 * Theme.u;
         spacing: Theme.deck ? 16 * Theme.u : 20 * Theme.u;
 
+        // No `width: parent.width`: that ignores the page padding and pushes the right edge off
+        // the screen. The layout gives this row the width inside the padding.
         top-row := Rectangle {
-            width: parent.width;
             height: Theme.deck ? 232 * Theme.u : 560 * Theme.u;
 
             weather := WeatherPanel {

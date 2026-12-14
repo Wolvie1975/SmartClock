@@ -156,8 +156,9 @@ export component SettingsScreen inherits Rectangle {
             }
         }
 
+        // The layout sizes this inside the page padding; `width: parent.width` here would make
+        // it as wide as the whole page and push its right edge off the screen.
         fl := Flickable {
-            width: parent.width;
             vertical-stretch: 1;
             content-height: body.preferred-height;
 
@@ -849,18 +850,19 @@ export component SettingsScreen inherits Rectangle {
                 vertical-alignment: center;
             }
             Rectangle {
-                width: 170 * Theme.u;
-                height: 40 * Theme.u;
+                // Sized to its label so the text fits in both layouts.
+                height: Theme.deck ? Theme.touch : 40 * Theme.u;
                 background: Theme.accent-fill;
                 border-radius: 8 * Theme.u;
-                Label {
-                    text: "SAVE SETTINGS";
-                    color: Theme.on-accent;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    x: 0px;
-                    width: parent.width;
-                    height: parent.height;
+                HorizontalLayout {
+                    padding-left: 20 * Theme.u;
+                    padding-right: 20 * Theme.u;
+                    Label {
+                        text: "SAVE SETTINGS";
+                        color: Theme.on-accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
                 }
                 TouchArea {
                     clicked => {
