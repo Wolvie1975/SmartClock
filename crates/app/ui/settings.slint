@@ -98,6 +98,17 @@ export component SettingsScreen inherits Rectangle {
             font-weight: 600;
         }
 
+        // The layout sizes this inside the page padding; `width: parent.width` here would make
+        // it as wide as the whole page and push its right edge off the screen.
+        fl := Flickable {
+            vertical-stretch: 1;
+            content-height: body.preferred-height;
+
+            body := VerticalLayout {
+                width: fl.width;
+                spacing: 20 * Theme.u;
+
+        // APPEARANCE: scrolls with the rest so small screens such as the Steam Deck keep room.
         Rectangle {
             border-width: 1px;
             border-color: Theme.line;
@@ -155,16 +166,6 @@ export component SettingsScreen inherits Rectangle {
                 }
             }
         }
-
-        // The layout sizes this inside the page padding; `width: parent.width` here would make
-        // it as wide as the whole page and push its right edge off the screen.
-        fl := Flickable {
-            vertical-stretch: 1;
-            content-height: body.preferred-height;
-
-            body := VerticalLayout {
-                width: fl.width;
-                spacing: 20 * Theme.u;
 
         // DISPLAY
         Rectangle {
