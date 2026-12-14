@@ -42,10 +42,16 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 oo7 = "0.7.1"
 zbus = "6.3.0"
 
-# Windows: Credential Manager for secrets, SetThreadExecutionState to keep the screen on.
+# Windows: Credential Manager for secrets, SetThreadExecutionState to keep the screen on,
+# and the registry + display-config APIs for Steam Deck detection.
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
-windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_Devices_Display",
+    "Win32_Graphics_Gdi",
+] }
 
 [build-dependencies]
 slint-build = "1.18.1"
