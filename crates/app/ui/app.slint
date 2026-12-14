@@ -255,7 +255,9 @@ export component AppWindow inherits Window {
                 night-start: root.night-start;
                 night-end: root.night-end;
                 night-dim: root.night-dim;
-                save-status: root.settings-save-status;
+                // Two-way: SettingsScreen writes "UNSAVED CHANGES" itself, which would break a
+                // one-way binding and hide the "SAVED" that Rust sets afterwards.
+                save-status <=> root.settings-save-status;
                 clock-face-changed(face) => {
                     root.clock-face = face;
                     root.clock-face-changed(face);
