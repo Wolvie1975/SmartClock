@@ -52,6 +52,7 @@ Run `smart-clock-<version>-setup.exe`. It installs for your user without admin r
 - Data (alarms, reminders, settings) lives in `%APPDATA%\smart-clock\`; API keys and passwords go in Windows Credential Manager. Uninstalling (Settings → Apps) keeps both.
 - Google Calendar comes from GNOME Online Accounts, so it is not available on Windows. Google Tasks works.
 - Local AI needs [Ollama for Windows](https://ollama.com/download) running.
+- On a Steam Deck running Windows, Smart Clock opens on the Deck's built-in screen in the Deck layout, as on Linux. `--monitor` takes Windows display names such as `\\.\DISPLAY1`, or `internal`.
 
 To build a new installer (needs Rust and Inno Setup 6: `winget install JRSoftware.InnoSetup`), from the repository root in PowerShell:
 
