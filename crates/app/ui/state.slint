@@ -42,13 +42,6 @@ export struct CalendarEventRow {
     birthday: bool,
 }
 
-export struct NewsItem {
-    title: string,
-    source: string,
-    age: string,
-    url: string,
-}
-
 export global Google {
     in property <[CalendarEventRow]> events;
     in property <string> tasks-status: "NOT CONNECTED";
@@ -183,7 +176,7 @@ export global Chat {
 
 // Nissan Leaf charging status (My-Dashboard).
 export global Leaf {
-    in property <bool> active;            // charging or done -> swap News for Leaf
+    in property <bool> active;            // charging or done
     in property <string> state;           // off | idle | offline | charging | done
     in property <float> start; in property <float> now; in property <float> target;  // 0..1
     in property <string> pct; in property <string> pct-sub;

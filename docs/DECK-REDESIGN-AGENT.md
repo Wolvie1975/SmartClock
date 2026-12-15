@@ -24,6 +24,16 @@ Read [HANDOFF.md](../HANDOFF.md), [LAYOUT-SCALING.md](../LAYOUT-SCALING.md) and 
 
 The images are 1280×800, so on the Deck layout **1u = 1 image pixel**. Measure from them if a number is missing here. Their times, names and temperatures are sample data.
 
+**Decisions from review (2026-12-15):**
+- One branch (`feature/clock-refresh`), a commit per build step, one PR into `development`.
+- A saved old face id is rewritten to `tide` in the database, so the log line appears once.
+- Idle Leaf with no known charge target: leave the `CHARGE TARGET` line out.
+- The Deck `ASSISTANT PRIVACY` panel goes at the end of Settings.
+- Delete the superseded concept images (`concept-chronograph-*`, `concept-tape-*`, `concept-dot-matrix-*`, `concept-all-faces-dashboard.png`), `SMART-CLOCK-FACES-AGENT-original.md` and `smart-clock-faces-agent.zip`.
+- Keep the arcs in `StrokeDigit`; Jason checks curves on the Deck at the end.
+- If text clips at TEXT SIZE LARGE in the Deck tabs, rows or weather, shrink it to fit rather than elide.
+- The selected dashboard tab lives in the `Dash` global (the dashboard is recreated on each visit), and the Leaf battery animation also stops while a takeover is open.
+
 ---
 
 ## 1. What's wrong today

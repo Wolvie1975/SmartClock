@@ -78,7 +78,7 @@ The **LIGHT / DARK** button in the top-right corner switches the theme. The app 
 
 ## 5. Local AI: Ollama in Docker
 
-The assistant can run conversations through [Ollama](https://ollama.com) on a local model. Ollama runs in a Docker container; the News column is fetched separately from Google News RSS.
+The assistant can run conversations through [Ollama](https://ollama.com) on a local model. Ollama runs in a Docker container.
 
 Only the assistant needs Ollama. The clock, timers, alarms, reminders and the command bar all work without it.
 
@@ -154,7 +154,7 @@ LOCAL conversations use the Ollama model on this machine. CLOUD mode is optional
 
 | What | Where |
 | --- | --- |
-| Alarms, timers, reminders, settings, cached weather and News | `~/.local/share/smart-clock/clock.db` |
+| Alarms, timers, reminders, settings and cached weather | `~/.local/share/smart-clock/clock.db` |
 | API keys and Google sign-in (later) | GNOME Keyring (open **Passwords and Keys** to see them) |
 | Ollama models | Docker volume `ollama` |
 

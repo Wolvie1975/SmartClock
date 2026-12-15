@@ -1,6 +1,6 @@
 # Fedora AI Smart Clock — Development Guide
 
-A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **Rust + Slint**. It has timers, alarms, reminders, a five-story Google News RSS column with an offline cache, weather, a day timeline, Google Calendar/Tasks integration, and a multi-provider AI assistant.
+A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **Rust + Slint**. It has timers, alarms, reminders, weather, a day timeline, Google Calendar/Tasks integration, and a multi-provider AI assistant.
 
 | Reference | Link |
 |---|---|
@@ -23,7 +23,7 @@ A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **R
 | Screen | Purpose |
 |---|---|
 | Idle (screensaver) | Huge clock, one info strip, day timeline. No controls. Shown after the idle timeout. |
-| Dashboard | Clock, weather panel (now, next 8 hours, today and tomorrow), day timeline, Timers · Alarms · Reminders · News columns, command bar. Shown on mouse movement. |
+| Dashboard | Clock, weather panel (now, next 8 hours, today and tomorrow), day timeline, Timers · Alarms · Reminders · Leaf columns, command bar. Shown on mouse movement. |
 | Assistant | Conversation list, transcript with route labels, LOCAL / CLOUD switch, privacy side panel. |
 | Settings | 01 AI & Models · 02 Accounts · 03 Appearance · 04 Idle screen · 05 Voice & Mic · 06 Alarm sounds · 07 Startup |
 | Timer takeover | Last 10 seconds of a timer, then TIME'S UP. Overlays everything. |
@@ -45,7 +45,6 @@ Top-level tabs: **DASHBOARD · ASSISTANT · SETTINGS** (there is no Alarms tab; 
 | Second time zone | None |
 | Timers / alarms / reminders | Added and removed directly on the dashboard |
 | Timer finish | Last 10 s take over the whole screen |
-| News | Three Google News RSS stories; refresh every 15 minutes, preserve the last successful fetch in SQLite, open stories in the browser |
 | Reminders ↔ Google | Untimed reminders sync with **Google Tasks**; timed reminders stay local (Tasks API has no time of day) |
 | Google sign-in | GNOME Online Accounts for Calendar; in-app OAuth for Tasks |
 | AI settings | Inside Settings → AI & Models; no separate tab |
@@ -140,18 +139,15 @@ SmartClock/
 │   ├── ai/                     # provider trait + adapters (Phase 3)
 │   ├── voice/                  # cpal capture, whisper-rs, Piper bridge (Phase 4)
 │   ├── google/                 # GOA, OAuth, Calendar and Tasks (Phase 5)
-│   ├── news/                   # Google News RSS parsing and safe story links
 │   └── app/                    # the Slint application (binary: smart-clock)
 │       ├── build.rs
 │       ├── src/main.rs
-│       ├── src/news_task.rs    # async RSS refresh and UI-thread cache updates
 │       ├── src/inhibit.rs      # GNOME idle inhibit
 │       └── ui/
 │           ├── app.slint       # AppWindow, header tabs, screen switching
 │           ├── theme.slint     # global Theme (tokens)
 │           ├── idle.slint
 │           ├── dashboard.slint
-│           ├── widgets/news-column.slint
 │           ├── assistant.slint
 │           ├── settings.slint
 │           ├── takeover.slint  # timer + alarm overlays
@@ -401,7 +397,7 @@ Lessons from testing with `llama3.2:3b` (see the ignored live tests in `ai` and 
 
 ### 10.3 Routing and privacy
 
-The assistant is there for the clock's job: time, alarms, timers, reminders, today's schedule and weather. It is not a general coding or research assistant, so there is no routing by task type. The News column is fetched independently and is not an assistant task.
+The assistant is there for the clock's job: time, alarms, timers, reminders, today's schedule and weather. It is not a general coding or research assistant, so there is no routing by task type.
 
 | Input | Route |
 |---|---|
@@ -413,7 +409,6 @@ The per-conversation switch is **LOCAL / CLOUD**, and every conversation starts 
 
 - Every cloud message is labelled in the transcript: `CLOUD · SENT OFF DEVICE`.
 - If Ollama is unreachable, the assistant says so and offers to send that one message to the cloud. It never switches by itself.
-The News feed is not sent to either AI provider.
 
 ---
 
@@ -461,7 +456,6 @@ Fedora build dependencies: `alsa-lib-devel`, `clang`, `clang-devel`, and `cmake`
 | Timeline events and birthdays | Calendar (read) | `calendar.readonly` | Yes |
 | Assistant adds/moves events | Calendar (edit) | `calendar.events` | No, needs in-app sign-in |
 | Reminders sync | Tasks | `tasks` | No, needs in-app sign-in |
-| News headlines | Google News RSS | Public feed; no OAuth | Not applicable |
 
 > **Verify current rules.** Google changes OAuth requirements. For a personal app in testing mode, Google may show an "unverified app" screen, and refresh tokens can expire after about 7 days.
 
@@ -501,13 +495,6 @@ Create a Desktop app OAuth client ID in Google Cloud Console under APIs & Servic
 - A reminder **with a time** stays local, and the clock's own scheduler fires it. The UI tags it LOCAL and shows a note when a time is entered.
 - Sync on startup, every 5 minutes, and right after a local change. Resolve conflicts by `updated` timestamp (last writer wins) and keep `etag` to detect changes.
 - Use one Tasks list, either the default "My Tasks" or a chosen list (a later setting).
-
-### 12.5 News feed
-
-- Fetch the top five stories from Google News RSS at startup and every 15 minutes.
-- Store the last successful result in SQLite and keep showing it when a fetch fails or the clock is offline.
-- Recalculate relative story ages every minute. Story links open in the system browser and must use HTTPS.
-- Calendar events and birthdays remain in the timeline; they are independent of the News column.
 
 ---
 
@@ -566,7 +553,6 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 - [x] Calendar through GOA (section 12.2): timeline markers
 - [x] In-app OAuth with PKCE, refresh token in the keyring (section 12.3)
 - [x] Tasks sync for untimed reminders, GOOGLE/LOCAL tags (section 12.4)
-- [x] Google News RSS column, age labels, safe browser links, and offline SQLite cache (section 12.5)
 
 ### Phase 6: Background and packaging
 - [ ] Scheduler as a systemd user service with a D-Bus interface
@@ -583,5 +569,5 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 | Idle ↔ dashboard transition | Cut or fade. Currently a cut; try a 200 ms fade and decide by feel. |
 | 12-hour time picker in Slint | Needed for alarms and reminders; the browser picker in the prototype doesn't exist in Slint. |
 | Cloud model | Used only for conversations switched to CLOUD. Defaults to Claude Opus 5.5; changeable in Settings → AI & Models. |
-| Google connection | GOA for Calendar; in-app OAuth for Tasks. News uses Google News RSS and needs no sign-in. |
+| Google connection | GOA for Calendar; in-app OAuth for Tasks. |
 | Which Tasks list syncs | The default list for now; maybe a picker later. |

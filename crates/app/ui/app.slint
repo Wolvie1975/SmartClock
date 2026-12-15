@@ -6,10 +6,10 @@ import { AssistantScreen } from "assistant.slint";
 import { SettingsScreen } from "settings.slint";
 import { TimerTakeover, AlarmTakeover, LeafTakeover } from "takeover.slint";
 import { TextButton } from "widgets/controls.slint";
-import { NewsItem, Leaf } from "state.slint";
+import { Leaf } from "state.slint";
 
 export { Theme }
-export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, NewsItem, Leaf, Display } from "state.slint";
+export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, Leaf, Display } from "state.slint";
 
 export enum Screen { idle, dashboard, assistant, settings }
 export enum Overlay { none, timer, alarm, leaf }
@@ -101,9 +101,6 @@ export component AppWindow inherits Window {
     in property <string> google-calendar-status: "NOT CONNECTED";
     in property <bool> google-tasks: true;
     in property <bool> google-busy: false;
-    in property <[NewsItem]> news-items;
-    in property <string> news-footer: "LOADING · GOOGLE NEWS";
-    in property <bool> news-offline: false;
     in-out property <string> settings-save-status: "";
 
     callback activity();          // any pointer movement → reset idle timer
@@ -114,7 +111,6 @@ export component AppWindow inherits Window {
     callback connect-google(string, bool);
     callback connect-calendar();
     callback disconnect-google();
-    callback open-news(string);
 
     // CLOSE asks once before quitting, because alarms stop when the app closes.
     property <bool> confirm-close: false;
@@ -230,10 +226,6 @@ export component AppWindow inherits Window {
                 second: root.clock-second;
                 date-label: root.date-label;
                 day-progress: root.day-progress;
-                news-items: root.news-items;
-                news-footer: root.news-footer;
-                news-offline: root.news-offline;
-                open-news(url) => { root.open-news(url); }
             }
             if root.screen == Screen.assistant: AssistantScreen { }
             if root.screen == Screen.settings: SettingsScreen {

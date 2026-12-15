@@ -5,8 +5,8 @@
 //! UTC instants use rusqlite's chrono encoding.
 
 use crate::model::{
-    local_to_utc, next_fire_local, Alarm, CachedNewsStory, ChatMessage, Conversation,
-    GoogleTaskUpdate, Reminder, Source, Timer,
+    local_to_utc, next_fire_local, Alarm, ChatMessage, Conversation, GoogleTaskUpdate, Reminder,
+    Source, Timer,
 };
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
@@ -104,6 +104,8 @@ const MIGRATIONS: &[&str] = &[
      SELECT position, title, source, url, published_utc, fetched_utc
      FROM news_cache_v5 ORDER BY position;
      DROP TABLE news_cache_v5;",
+    // 7: News was removed from the app.
+    "DROP TABLE IF EXISTS news_cache;",
 ];
 
 const TIME_FMT: &str = "%H:%M";
@@ -702,47 +704,6 @@ impl Store {
         Ok(())
     }
 
-    pub fn news_cache(&self) -> Result<Vec<CachedNewsStory>> {
-        let mut st = self.conn.prepare(
-            "SELECT title, source, url, published_utc, fetched_utc
-             FROM news_cache ORDER BY position",
-        )?;
-        let rows = st
-            .query_map([], |row| {
-                Ok(CachedNewsStory {
-                    title: row.get(0)?,
-                    source: row.get(1)?,
-                    url: row.get(2)?,
-                    published_utc: row.get(3)?,
-                    fetched_utc: row.get(4)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
-    }
-
-    pub fn save_news_cache(&self, stories: &[CachedNewsStory]) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM news_cache", [])?;
-        for (position, story) in stories.iter().take(5).enumerate() {
-            tx.execute(
-                "INSERT INTO news_cache
-                 (position, title, source, url, published_utc, fetched_utc)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    position as i64,
-                    story.title,
-                    story.source,
-                    story.url,
-                    story.published_utc,
-                    story.fetched_utc
-                ],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
     pub fn restore_reminder(&self, r: &Reminder) -> Result<()> {
         self.conn.execute(
             &format!(
@@ -1048,67 +1009,36 @@ mod tests {
     }
 
     #[test]
-    fn news_cache_replaces_stories_in_order_and_keeps_five() {
-        let s = Store::open_in_memory().unwrap();
-        let fetched = utc(12, 0, 0);
-        let stories = (0..6)
-            .map(|index| CachedNewsStory {
-                title: format!("Story {index}"),
-                source: "Example".into(),
-                url: format!("https://example.test/{index}"),
-                published_utc: Some(utc(11, index as u32, 0)),
-                fetched_utc: fetched,
-            })
-            .collect::<Vec<_>>();
-
-        s.save_news_cache(&stories).unwrap();
-        let cached = s.news_cache().unwrap();
-        assert_eq!(cached.len(), 5);
-        assert_eq!(cached[0].title, "Story 0");
-        assert_eq!(cached[4].title, "Story 4");
-        assert_eq!(cached[0].fetched_utc, fetched);
-
-        s.save_news_cache(&stories[1..2]).unwrap();
-        assert_eq!(s.news_cache().unwrap(), stories[1..2]);
-    }
-
-    #[test]
-    fn news_cache_migration_expands_capacity_and_preserves_cached_story() {
+    fn version_6_database_drops_news_cache_and_keeps_data() {
         let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..6] {
+            conn.execute_batch(sql).unwrap();
+        }
         conn.execute_batch(
-            "CREATE TABLE news_cache (
-                position      INTEGER PRIMARY KEY CHECK(position BETWEEN 0 AND 2),
-                title         TEXT NOT NULL,
-                source        TEXT NOT NULL,
-                url           TEXT NOT NULL,
-                published_utc TEXT,
-                fetched_utc   TEXT NOT NULL
-             );
-             PRAGMA user_version = 5;",
-        )
-        .unwrap();
-        let fetched = utc(12, 0, 0);
-        conn.execute(
-            "INSERT INTO news_cache
-             (position, title, source, url, published_utc, fetched_utc)
-             VALUES (0, 'Cached', 'Example', 'https://example.test/old', ?1, ?2)",
-            params![Some(utc(11, 0, 0)), fetched],
+            "PRAGMA user_version = 6;
+             INSERT INTO settings (key, value) VALUES ('theme', 'light');
+             INSERT INTO alarms (time_local, label) VALUES ('06:30', 'Wake');
+             INSERT INTO timers (name, total_ms, paused_left_ms) VALUES ('Tea', 240000, 120000);
+             INSERT INTO reminders (text, updated_utc) VALUES ('Call', '2026-11-13T12:00:00Z');
+             INSERT INTO news_cache (position, title, source, url, fetched_utc)
+             VALUES (0, 'Cached', 'Example', 'https://example.test/', '2026-11-13T12:00:00Z');",
         )
         .unwrap();
 
         let s = Store::init(conn).unwrap();
-        assert_eq!(s.news_cache().unwrap()[0].title, "Cached");
-        let stories = (0..5)
-            .map(|index| CachedNewsStory {
-                title: format!("Story {index}"),
-                source: "Example".into(),
-                url: format!("https://example.test/{index}"),
-                published_utc: None,
-                fetched_utc: fetched,
-            })
-            .collect::<Vec<_>>();
-        s.save_news_cache(&stories).unwrap();
-        assert_eq!(s.news_cache().unwrap().len(), 5);
+        let news_tables: i64 = s
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'news_cache'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(news_tables, 0);
+        assert_eq!(s.get_setting("theme").unwrap().as_deref(), Some("light"));
+        assert_eq!(s.alarms().unwrap()[0].label, "Wake");
+        assert_eq!(s.timers().unwrap()[0].name, "Tea");
+        assert_eq!(s.reminders().unwrap()[0].text, "Call");
     }
 
     #[test]
