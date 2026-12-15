@@ -131,7 +131,11 @@ fn internal_monitors(names: &[String]) -> Vec<String> {
     }
     #[cfg(not(windows))]
     {
-        names.iter().filter(|n| is_internal_name(n)).cloned().collect()
+        names
+            .iter()
+            .filter(|n| is_internal_name(n))
+            .cloned()
+            .collect()
     }
 }
 
@@ -372,8 +376,11 @@ pub fn go_fullscreen(
                 false
             }
             Target::Internal => {
-                let pick = pick_monitor(&names, &internal, "internal")
-                    .and_then(|name| monitors.into_iter().find(|m| m.name().as_deref() == Some(name)));
+                let pick = pick_monitor(&names, &internal, "internal").and_then(|name| {
+                    monitors
+                        .into_iter()
+                        .find(|m| m.name().as_deref() == Some(name))
+                });
                 match pick {
                     Some(m) => {
                         tracing::info!(monitor = ?m.name(), "going full-screen on built-in panel");
@@ -381,15 +388,21 @@ pub fn go_fullscreen(
                         deck
                     }
                     None => {
-                        tracing::warn!(?names, "built-in panel not found; using the default screen");
+                        tracing::warn!(
+                            ?names,
+                            "built-in panel not found; using the default screen"
+                        );
                         ui.window().set_fullscreen(true);
                         false
                     }
                 }
             }
             Target::Named(wanted) => {
-                let pick = pick_monitor(&names, &internal, &wanted)
-                    .and_then(|name| monitors.into_iter().find(|m| m.name().as_deref() == Some(name)));
+                let pick = pick_monitor(&names, &internal, &wanted).and_then(|name| {
+                    monitors
+                        .into_iter()
+                        .find(|m| m.name().as_deref() == Some(name))
+                });
                 match pick {
                     Some(m) => {
                         let m_name = m.name().unwrap_or_default();
@@ -399,7 +412,11 @@ pub fn go_fullscreen(
                         deck && on_internal
                     }
                     None => {
-                        tracing::warn!(wanted, ?names, "monitor not found; using the default screen");
+                        tracing::warn!(
+                            wanted,
+                            ?names,
+                            "monitor not found; using the default screen"
+                        );
                         ui.window().set_fullscreen(true);
                         false
                     }
@@ -422,7 +439,10 @@ fn pick_monitor<'a>(names: &'a [String], internal: &[String], wanted: &str) -> O
     let wanted = wanted.to_ascii_lowercase();
     let lower = |n: &String| n.to_ascii_lowercase();
     if wanted == "internal" {
-        return names.iter().find(|n| internal.contains(n)).map(String::as_str);
+        return names
+            .iter()
+            .find(|n| internal.contains(n))
+            .map(String::as_str);
     }
     if let Some(n) = names.iter().find(|n| lower(n) == wanted) {
         return Some(n);
@@ -453,7 +473,10 @@ mod tests {
     #[test]
     fn internal_picks_from_list() {
         let n = names(&["DP-1", "eDP-1"]);
-        assert_eq!(pick_monitor(&n, &names(&["eDP-1"]), "internal"), Some("eDP-1"));
+        assert_eq!(
+            pick_monitor(&n, &names(&["eDP-1"]), "internal"),
+            Some("eDP-1")
+        );
         assert_eq!(pick_monitor(&n, &[], "internal"), None);
         let w = names(&[r"\\.\DISPLAY1", r"\\.\DISPLAY2"]);
         let wi = names(&[r"\\.\DISPLAY2"]);
@@ -485,7 +508,10 @@ mod tests {
 
     #[test]
     fn resolve_priority() {
-        assert_eq!(resolve(Some("default"), OpenOn::Deck, true), Target::Default);
+        assert_eq!(
+            resolve(Some("default"), OpenOn::Deck, true),
+            Target::Default
+        );
         assert_eq!(
             resolve(Some("DP-1"), OpenOn::Auto, true),
             Target::Named("DP-1".to_string())

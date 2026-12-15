@@ -190,7 +190,12 @@ impl LeafController {
             }
         };
 
-        let url = g.get_url().as_str().trim().trim_end_matches('/').to_string();
+        let url = g
+            .get_url()
+            .as_str()
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
         let host = g.get_smtp_host().as_str().trim().to_string();
         let user = g.get_smtp_user().as_str().trim().to_string();
         let password = g.get_smtp_password().to_string();
@@ -205,7 +210,10 @@ impl LeafController {
             ("smtp_user", user.as_str()),
             ("email_from", from.as_str()),
             ("email_to", to.as_str()),
-            ("leaf_email_alerts", if alerts_enabled { "true" } else { "false" }),
+            (
+                "leaf_email_alerts",
+                if alerts_enabled { "true" } else { "false" },
+            ),
         ] {
             if let Err(e) = self.store.set_setting(k, v) {
                 tracing::warn!(setting = k, "saving Leaf setting failed: {e}");
@@ -368,10 +376,7 @@ impl LeafController {
                 self.tracker.borrow_mut().step(&state, now_utc, &Local)
             };
             for alert in alerts {
-                let text = alert
-                    .notice
-                    .strip_prefix("LEAF ")
-                    .unwrap_or(&alert.notice);
+                let text = alert.notice.strip_prefix("LEAF ").unwrap_or(&alert.notice);
                 self.show_notice(ui, text, alert.notice_secs);
                 if alert.takeover {
                     self.takeover_since.set(Some(now_inst));

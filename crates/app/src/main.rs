@@ -528,20 +528,26 @@ fn main() -> anyhow::Result<()> {
                 let w2 = ui.as_weak();
                 let odp = on_deck_panel.clone();
                 let al = apply_layout.clone();
-                display::go_fullscreen(&ui, cli_monitor.clone(), new_open_on, false, move |is_deck, placed_deck| {
-                    odp.set(placed_deck);
-                    if let Some(ui) = w2.upgrade() {
-                        let status = if !is_deck {
-                            "NOT A STEAM DECK"
-                        } else if placed_deck {
-                            "STEAM DECK DETECTED · ON ITS SCREEN"
-                        } else {
-                            "STEAM DECK DETECTED · ON THE MAIN SCREEN"
-                        };
-                        ui.global::<Display>().set_status(status.into());
-                        al(&ui);
-                    }
-                });
+                display::go_fullscreen(
+                    &ui,
+                    cli_monitor.clone(),
+                    new_open_on,
+                    false,
+                    move |is_deck, placed_deck| {
+                        odp.set(placed_deck);
+                        if let Some(ui) = w2.upgrade() {
+                            let status = if !is_deck {
+                                "NOT A STEAM DECK"
+                            } else if placed_deck {
+                                "STEAM DECK DETECTED · ON ITS SCREEN"
+                            } else {
+                                "STEAM DECK DETECTED · ON THE MAIN SCREEN"
+                            };
+                            ui.global::<Display>().set_status(status.into());
+                            al(&ui);
+                        }
+                    },
+                );
             }
         });
     }
@@ -555,20 +561,26 @@ fn main() -> anyhow::Result<()> {
         let weak = ui.as_weak();
         let odp = on_deck_panel.clone();
         let al = apply_layout.clone();
-        display::go_fullscreen(&ui, cli_monitor, open_on, windowed, move |is_deck, placed_deck| {
-            odp.set(placed_deck);
-            if let Some(ui) = weak.upgrade() {
-                let status = if !is_deck {
-                    "NOT A STEAM DECK"
-                } else if placed_deck {
-                    "STEAM DECK DETECTED · ON ITS SCREEN"
-                } else {
-                    "STEAM DECK DETECTED · ON THE MAIN SCREEN"
-                };
-                ui.global::<Display>().set_status(status.into());
-                al(&ui);
-            }
-        });
+        display::go_fullscreen(
+            &ui,
+            cli_monitor,
+            open_on,
+            windowed,
+            move |is_deck, placed_deck| {
+                odp.set(placed_deck);
+                if let Some(ui) = weak.upgrade() {
+                    let status = if !is_deck {
+                        "NOT A STEAM DECK"
+                    } else if placed_deck {
+                        "STEAM DECK DETECTED · ON ITS SCREEN"
+                    } else {
+                        "STEAM DECK DETECTED · ON THE MAIN SCREEN"
+                    };
+                    ui.global::<Display>().set_status(status.into());
+                    al(&ui);
+                }
+            },
+        );
     }
     ui.run()?;
     Ok(())

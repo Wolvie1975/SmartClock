@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, FixedOffset, TimeZone, Utc};
+use chrono::{DateTime, Duration, TimeZone, Utc};
 use reqwest::Client;
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -269,11 +269,7 @@ pub struct LeafDisplay {
     pub status: String,
 }
 
-pub fn display<Tz: TimeZone>(
-    state: &ChargeState,
-    now: DateTime<Utc>,
-    tz: &Tz,
-) -> LeafDisplay
+pub fn display<Tz: TimeZone>(state: &ChargeState, now: DateTime<Utc>, tz: &Tz) -> LeafDisplay
 where
     Tz::Offset: std::fmt::Display,
 {
@@ -449,28 +445,26 @@ impl AlertTracker {
                         });
                     }
                 }
-                LeafView::Done => {
-                    if !self.seen_done.contains(&s.stop_at) {
-                        self.seen_done.insert(s.stop_at);
-                        self.seen_soon.insert(s.stop_at);
-                        if now - s.stop_at <= Duration::minutes(10) {
-                            alerts.push(LeafAlert {
-                                kind: AlertKind::Done,
-                                notice: format!(
-                                    "LEAF REACHED {}% · TURN THE CHARGER OFF",
+                LeafView::Done if !self.seen_done.contains(&s.stop_at) => {
+                    self.seen_done.insert(s.stop_at);
+                    self.seen_soon.insert(s.stop_at);
+                    if now - s.stop_at <= Duration::minutes(10) {
+                        alerts.push(LeafAlert {
+                            kind: AlertKind::Done,
+                            notice: format!(
+                                "LEAF REACHED {}% · TURN THE CHARGER OFF",
+                                state.target_pct
+                            ),
+                            notice_secs: 30,
+                            takeover: true,
+                            email: Some((
+                                "Leaf: charge done · turn the charger off".to_string(),
+                                format!(
+                                    "The Leaf reached {}% at {stop_str}. Turn the charger off.\n\n— Smart Clock",
                                     state.target_pct
                                 ),
-                                notice_secs: 30,
-                                takeover: true,
-                                email: Some((
-                                    "Leaf: charge done · turn the charger off".to_string(),
-                                    format!(
-                                        "The Leaf reached {}% at {stop_str}. Turn the charger off.\n\n— Smart Clock",
-                                        state.target_pct
-                                    ),
-                                )),
-                            });
-                        }
+                            )),
+                        });
                     }
                 }
                 _ => {}
@@ -482,13 +476,14 @@ impl AlertTracker {
     }
 }
 
-pub fn cst() -> FixedOffset {
-    FixedOffset::west_opt(6 * 3600).expect("valid UTC-6 offset")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::FixedOffset;
+
+    fn cst() -> FixedOffset {
+        FixedOffset::west_opt(6 * 3600).expect("valid UTC-6 offset")
+    }
 
     fn sample_json() -> &'static str {
         r#"{
@@ -655,7 +650,9 @@ mod tests {
             },
             dt("2026-12-04T03:10:00Z"),
         );
-        assert!(tracker.step(&state, dt("2026-12-04T03:10:00Z"), &tz).is_empty());
+        assert!(tracker
+            .step(&state, dt("2026-12-04T03:10:00Z"), &tz)
+            .is_empty());
         state.apply(
             ChargeEvent::Session {
                 target_pct: info.target_pct,
@@ -679,7 +676,9 @@ mod tests {
             "LEAF ALMOST DONE · STOPS IN 5 M AT 12:10 AM"
         );
         assert!(a_soon[0].email.is_some());
-        assert!(tracker.step(&state, soon_t + Duration::seconds(1), &tz).is_empty());
+        assert!(tracker
+            .step(&state, soon_t + Duration::seconds(1), &tz)
+            .is_empty());
 
         // At stop_at fires Done once with takeover and email.
         let done_t = dt("2026-12-04T06:10:00Z");
@@ -688,7 +687,9 @@ mod tests {
         assert_eq!(a_done[0].kind, AlertKind::Done);
         assert!(a_done[0].takeover);
         assert!(a_done[0].email.is_some());
-        assert!(tracker.step(&state, done_t + Duration::seconds(1), &tz).is_empty());
+        assert!(tracker
+            .step(&state, done_t + Duration::seconds(1), &tz)
+            .is_empty());
 
         // Clearing after Done does NOT fire Cancelled.
         state.apply(
