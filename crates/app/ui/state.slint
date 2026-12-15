@@ -55,6 +55,13 @@ export global Dash {
     in property <[Marker]> markers;
     in property <string> open-reminders: "0";
 
+    // Deck tab bar (docs/DECK-REDESIGN-AGENT.md §4.3)
+    in property <string> tab: "timers";          // timers | alarms | reminders
+    in property <string> next-timer: "NONE";      // "4:12", "PAUSED", "NONE"
+    in property <string> next-alarm: "NONE";      // "6:30 AM", "WED 6:30 AM", "ALL OFF"
+    in property <string> next-reminder: "NONE";   // "5:00 PM", "OVERDUE", "NO DATE"
+    callback tab-chosen(string);                  // the user tapped a tab
+
     // Command bar
     in-out property <string> command;
     in property <string> result;

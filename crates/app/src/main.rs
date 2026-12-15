@@ -132,6 +132,7 @@ fn main() -> anyhow::Result<()> {
         let a = activity.clone();
         move || a()
     });
+    dash.dashboard_shown(&ui);
     let google = google_controller::GoogleController::install(&ui, store.clone())?;
     let leaf_demo = args.iter().any(|a| a == "--leaf-demo");
     let leaf = leaf_task::LeafController::install(&ui, store.clone(), leaf_demo)?;
@@ -392,6 +393,8 @@ fn main() -> anyhow::Result<()> {
     {
         let weak = ui.as_weak();
         let last = last_activity.clone();
+        // The screen at the last tick, to notice the screensaver closing.
+        let was_idle = Cell::new(ui.get_screen() == Screen::Idle);
         tick.start(TimerMode::Repeated, Duration::from_millis(250), move || {
             let Some(ui) = weak.upgrade() else { return };
             let now = Local::now();
@@ -431,6 +434,10 @@ fn main() -> anyhow::Result<()> {
             ui.set_drift_x(dx);
             ui.set_drift_y(dy);
 
+            let idle = ui.get_screen() == Screen::Idle;
+            if was_idle.replace(idle) && ui.get_screen() == Screen::Dashboard {
+                dash.dashboard_shown(&ui);
+            }
             if ui.get_screen() == Screen::Dashboard && last.get().elapsed() >= idle_timeout {
                 ui.set_screen(Screen::Idle);
             }

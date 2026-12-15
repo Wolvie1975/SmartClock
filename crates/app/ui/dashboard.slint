@@ -197,6 +197,349 @@ component ReminderItem inherits Rectangle {
 }
 
 // ---------------------------------------------------------------------------
+// Deck: one panel with Timers · Alarms · Reminders tabs (docs/DECK-REDESIGN-AGENT.md §4.3)
+
+component DeckButton inherits TextButton {
+    // Two bars drawn as shapes: the fonts have no reliable pause glyph.
+    in property <bool> pause-icon;
+    width: 62 * Theme.u;
+    height: 54 * Theme.u;
+    for dx in [-7, 3]: Rectangle {
+        visible: root.pause-icon;
+        x: parent.width / 2 + dx * Theme.u;
+        y: (parent.height - self.height) / 2;
+        width: 4 * Theme.u;
+        height: 16 * Theme.u;
+        background: Theme.text;
+    }
+}
+
+// On/off switch, 80×44u.
+component DeckSwitch inherits Rectangle {
+    in property <bool> checked;
+    callback toggled();
+    width: 80 * Theme.u;
+    height: 44 * Theme.u;
+    border-radius: Theme.radius;
+    border-width: root.checked ? 0 : 2 * Theme.u;
+    border-color: Theme.muted;
+    background: root.checked ? Theme.accent-fill : transparent;
+    Rectangle {
+        width: 34 * Theme.u;
+        height: 34 * Theme.u;
+        y: 5 * Theme.u;
+        x: root.checked ? parent.width - self.width - 5 * Theme.u : 5 * Theme.u;
+        border-radius: 2 * Theme.u;
+        background: root.checked ? Theme.on-accent : Theme.muted;
+        animate x { duration: 120ms; }
+    }
+    TouchArea { clicked => { root.toggled(); } }
+}
+
+// Checkbox, 48×48u.
+component DeckCheck inherits Rectangle {
+    in property <bool> checked;
+    callback toggled();
+    width: 48 * Theme.u;
+    height: 48 * Theme.u;
+    border-radius: Theme.radius;
+    border-width: root.checked ? 0 : 2 * Theme.u;
+    border-color: Theme.muted;
+    background: root.checked ? Theme.accent-fill : transparent;
+    Text {
+        text: "✓";
+        visible: root.checked;
+        color: Theme.on-accent;
+        font-size: 30 * Theme.u;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.toggled(); } }
+}
+
+component DeckTab inherits Rectangle {
+    in property <string> name;
+    in property <string> count;
+    in property <string> next;
+    in property <bool> active;
+    callback clicked();
+
+    background: root.active ? transparent : Theme.panel;
+
+    VerticalLayout {
+        padding-left: 18 * Theme.u;
+        padding-right: 12 * Theme.u;
+        alignment: center;
+        spacing: 2 * Theme.u;
+        HorizontalLayout {
+            spacing: 14 * Theme.u;
+            alignment: start;
+            Label { text: root.name; color: root.active ? Theme.accent-text : Theme.text; }
+            Label { text: root.count; color: Theme.muted; }
+        }
+        Label {
+            text: root.next;
+            color: root.active ? Theme.text : Theme.muted;
+            overflow: elide;
+        }
+    }
+    // Active: 4u accent line on top, no bottom border. Others: 1px bottom border.
+    Rectangle {
+        y: 0;
+        height: 4 * Theme.u;
+        background: root.active ? Theme.accent-fill : transparent;
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: Theme.hairline;
+        background: root.active ? transparent : Theme.line;
+    }
+    Rectangle {
+        x: parent.width - 1px;
+        width: Theme.hairline;
+        background: Theme.line;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+component DeckRow inherits Rectangle {
+    height: 75 * Theme.u;
+    RowLine { y: root.height - 1px; }
+}
+
+component DeckTimerRow inherits DeckRow {
+    in property <TimerRow> item;
+    property <color> fg: item.paused ? Theme.muted : Theme.text;
+
+    HorizontalLayout {
+        padding-left: 18 * Theme.u;
+        padding-right: 8 * Theme.u;
+        spacing: 8 * Theme.u;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: item.name;
+                font-family: Theme.sans;
+                font-size: 28 * Theme.u;
+                color: root.fg;
+                overflow: elide;
+            }
+            Label { text: item.paused ? "PAUSED" : "OF " + item.total; overflow: elide; }
+        }
+        Text {
+            text: item.remaining;
+            font-family: Theme.mono;
+            font-size: 44 * Theme.u;
+            font-weight: 300;
+            color: root.fg;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle { width: 4 * Theme.u; }
+        Centered {
+            DeckButton {
+                text: item.paused ? "▶" : "";
+                pause-icon: !item.paused;
+                clicked => { Dash.timer-pause-toggle(item.id); }
+            }
+        }
+        Centered {
+            DeckButton {
+                text: "×";
+                clicked => { Dash.timer-remove(item.id); }
+            }
+        }
+    }
+    // Progress along the bottom.
+    Rectangle {
+        x: 0;
+        y: parent.height - 3 * Theme.u;
+        height: 3 * Theme.u;
+        width: parent.width * item.progress;
+        background: item.paused ? Theme.muted : Theme.accent-fill;
+    }
+}
+
+component DeckAlarmRow inherits DeckRow {
+    in property <AlarmRow> item;
+    property <color> fg: item.enabled ? Theme.text : Theme.muted;
+
+    HorizontalLayout {
+        padding-left: 18 * Theme.u;
+        padding-right: 8 * Theme.u;
+        spacing: 8 * Theme.u;
+        HorizontalLayout {
+            width: 180 * Theme.u;
+            spacing: 8 * Theme.u;
+            alignment: start;
+            Text {
+                text: item.time;
+                font-family: Theme.mono;
+                font-size: 44 * Theme.u;
+                font-weight: 300;
+                color: root.fg;
+                vertical-alignment: center;
+            }
+            Label { text: item.ampm; color: root.fg; vertical-alignment: center; }
+        }
+        // Label over days; with no label, the days on one line.
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            if item.label != "": Text {
+                text: item.label;
+                font-family: Theme.sans;
+                font-size: 28 * Theme.u;
+                color: root.fg;
+                overflow: elide;
+            }
+            Label { text: item.days; overflow: elide; }
+        }
+        Centered {
+            DeckSwitch {
+                checked: item.enabled;
+                toggled => { Dash.alarm-toggle(item.id); }
+            }
+        }
+        Rectangle { width: 8 * Theme.u; }
+        Centered {
+            DeckButton {
+                text: "×";
+                clicked => { Dash.alarm-remove(item.id); }
+            }
+        }
+    }
+}
+
+component DeckReminderRow inherits DeckRow {
+    in property <ReminderRow> item;
+
+    HorizontalLayout {
+        padding-left: 18 * Theme.u;
+        padding-right: 8 * Theme.u;
+        spacing: 22 * Theme.u;
+        Centered {
+            DeckCheck {
+                checked: item.done;
+                toggled => { Dash.reminder-toggle(item.id); }
+            }
+        }
+        // Text over date; with no date, the text alone, centered.
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: item.text;
+                font-family: Theme.sans;
+                font-size: 28 * Theme.u;
+                color: item.done ? Theme.muted : Theme.text;
+                overflow: elide;
+            }
+            // No LOCAL tag on the Deck; GOOGLE stays after the date.
+            if item.when != "" || item.tag == "GOOGLE": HorizontalLayout {
+                spacing: 14 * Theme.u;
+                alignment: start;
+                Label { text: item.when; overflow: elide; }
+                if item.tag == "GOOGLE": Label { text: item.tag; color: Theme.accent-text; }
+            }
+        }
+        Centered {
+            DeckButton {
+                text: "×";
+                clicked => { Dash.reminder-remove(item.id); }
+            }
+        }
+    }
+}
+
+component DeckTabbedPanel inherits Rectangle {
+    callback add(string);   // prefill for the active tab
+
+    border-width: Theme.hairline;
+    border-color: Theme.line;
+    border-radius: Theme.radius;
+    clip: true;
+
+    VerticalLayout {
+        HorizontalLayout {
+            height: 74 * Theme.u;
+            DeckTab {
+                width: 240 * Theme.u;
+                name: "TIMERS";
+                count: Dash.timers.length;
+                next: Dash.next-timer;
+                active: Dash.tab == "timers";
+                clicked => { Dash.tab-chosen("timers"); }
+            }
+            DeckTab {
+                width: 240 * Theme.u;
+                name: "ALARMS";
+                count: Dash.alarms.length;
+                next: Dash.next-alarm;
+                active: Dash.tab == "alarms";
+                clicked => { Dash.tab-chosen("alarms"); }
+            }
+            DeckTab {
+                width: 240 * Theme.u;
+                name: "REMINDERS";
+                count: Dash.open-reminders;
+                next: Dash.next-reminder;
+                active: Dash.tab == "reminders";
+                clicked => { Dash.tab-chosen("reminders"); }
+            }
+            // + for the active tab, at the right end.
+            Rectangle {
+                horizontal-stretch: 1;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: Theme.hairline;
+                    background: Theme.line;
+                }
+                DeckButton {
+                    height: 56 * Theme.u;
+                    x: parent.width - self.width - 8 * Theme.u;
+                    y: (parent.height - self.height) / 2;
+                    text: "+";
+                    clicked => {
+                        root.add(Dash.tab == "alarms" ? "alarm " : Dash.tab == "reminders" ? "remind me to " : "timer ");
+                    }
+                }
+            }
+        }
+
+        list := Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                width: list.width;
+                alignment: start;
+                if Dash.tab == "timers": VerticalLayout {
+                    for t in Dash.timers: DeckTimerRow { item: t; }
+                    if Dash.timers.length == 0: HorizontalLayout {
+                        padding-left: 18 * Theme.u;
+                        Empty { text: "NONE · TRY “TEA TIMER 4M”"; }
+                    }
+                }
+                if Dash.tab == "alarms": VerticalLayout {
+                    for a in Dash.alarms: DeckAlarmRow { item: a; }
+                    if Dash.alarms.length == 0: HorizontalLayout {
+                        padding-left: 18 * Theme.u;
+                        Empty { text: "NONE · TRY “ALARM 7AM WEEKDAYS”"; }
+                    }
+                }
+                if Dash.tab == "reminders": VerticalLayout {
+                    for r in Dash.reminders: DeckReminderRow { item: r; }
+                    if Dash.reminders.length == 0: HorizontalLayout {
+                        padding-left: 18 * Theme.u;
+                        Empty { text: "NONE · TRY “REMIND ME TO …”"; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Assistant answer card
 
 // Floats over the dashboard just above the command bar. Grows with the reply up
@@ -520,64 +863,11 @@ export component Dashboard inherits Rectangle {
             min-height: 0;
             preferred-height: 300 * Theme.u;
             spacing: 16 * Theme.u;
-            // Until the tabbed panel (§4.3): the three lists side by side.
-            Rectangle {
+            DeckTabbedPanel {
                 horizontal-stretch: 800;
                 preferred-width: 800 * Theme.u;
                 min-width: 0;
-                clip: true;
-                border-width: Theme.hairline;
-                border-color: Theme.line;
-                border-radius: Theme.radius;
-                HorizontalLayout {
-                    padding: 8 * Theme.u;
-                    spacing: 8 * Theme.u;
-                    Column {
-                        horizontal-stretch: 1;
-                        title: "TIMERS";
-                        count: Dash.timers.length;
-                        add => { root.prefill("timer "); }
-                        dtl := Flickable {
-                            vertical-stretch: 1;
-                            VerticalLayout {
-                                width: dtl.width;
-                                alignment: start;
-                                for t in Dash.timers: TimerItem { item: t; }
-                                if Dash.timers.length == 0: Empty { text: "NONE"; }
-                            }
-                        }
-                    }
-                    Column {
-                        horizontal-stretch: 1;
-                        title: "ALARMS";
-                        count: Dash.alarms.length;
-                        add => { root.prefill("alarm "); }
-                        dal := Flickable {
-                            vertical-stretch: 1;
-                            VerticalLayout {
-                                width: dal.width;
-                                alignment: start;
-                                for a in Dash.alarms: AlarmItem { item: a; }
-                                if Dash.alarms.length == 0: Empty { text: "NONE"; }
-                            }
-                        }
-                    }
-                    Column {
-                        horizontal-stretch: 1;
-                        title: "REMINDERS";
-                        count: Dash.open-reminders;
-                        add => { root.prefill("remind me to "); }
-                        drl := Flickable {
-                            vertical-stretch: 1;
-                            VerticalLayout {
-                                width: drl.width;
-                                alignment: start;
-                                for r in Dash.reminders: ReminderItem { item: r; }
-                                if Dash.reminders.length == 0: Empty { text: "NONE"; }
-                            }
-                        }
-                    }
-                }
+                add(text) => { root.prefill(text); }
             }
             Rectangle {
                 horizontal-stretch: 400;

@@ -2,9 +2,11 @@
 //! handles the command bar, row buttons and UNDO.
 
 use crate::{AlarmRow, AppWindow, Dash, Google, Marker, ReminderRow, TimerRow};
-use chrono::{DateTime, Local, NaiveDateTime, Timelike, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Timelike, Utc};
 use clock_core::actions::{self, day_word, Undo};
-use clock_core::model::{countdown_label, days_label, duration_label, time12, Source, Timer};
+use clock_core::model::{
+    countdown_label, days_label, duration_label, time12, Alarm, Reminder, Source, Timer,
+};
 use clock_core::{command, Store};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
@@ -26,6 +28,8 @@ pub struct DashController {
     location_hook: RefCell<Option<LocationHook>>,
     ask_hook: RefCell<Option<AskHook>>,
     google_sync_hook: RefCell<Option<GoogleSyncHook>>,
+    /// The Deck tab the user last tapped (`dash_tab`).
+    last_tab: RefCell<String>,
 }
 
 fn now() -> (DateTime<Utc>, NaiveDateTime) {
@@ -63,9 +67,30 @@ impl DashController {
             location_hook: RefCell::new(None),
             ask_hook: RefCell::new(None),
             google_sync_hook: RefCell::new(None),
+            last_tab: RefCell::new(String::new()),
         });
+        let saved_tab = this.store.get_setting("dash_tab").ok().flatten();
+        *this.last_tab.borrow_mut() = saved_tab
+            .filter(|t| DASH_TABS.contains(&t.as_str()))
+            .unwrap_or_else(|| DASH_TABS[0].to_string());
 
         let dash = ui.global::<Dash>();
+        dash.on_tab_chosen({
+            let c = this.clone();
+            let weak = ui.as_weak();
+            move |tab: SharedString| {
+                if !DASH_TABS.contains(&tab.as_str()) {
+                    return;
+                }
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<Dash>().set_tab(tab.clone());
+                }
+                *c.last_tab.borrow_mut() = tab.to_string();
+                if let Err(e) = c.store.set_setting("dash_tab", &tab) {
+                    tracing::warn!("saving dash_tab failed: {e}");
+                }
+            }
+        });
         dash.set_timers(ModelRc::from(this.timers.clone()));
         dash.set_alarms(ModelRc::from(this.alarms.clone()));
         dash.set_reminders(ModelRc::from(this.reminders.clone()));
@@ -201,7 +226,13 @@ impl DashController {
             return Ok(());
         };
         let sync_google = matches!(&cmd, command::Command::AddReminder { time: None, .. });
+        let tab = tab_for(&cmd);
         let applied = actions::apply(&self.store, cmd, utc, local)?;
+        // Adding from the command bar opens that item's tab. It isn't a tap, so it
+        // doesn't change the saved tab.
+        if let Some(tab) = tab {
+            ui.global::<Dash>().set_tab(tab.into());
+        }
         if sync_google {
             self.request_google_sync();
         }
@@ -303,6 +334,11 @@ impl DashController {
         });
         let open = reminders.iter().filter(|r| !r.done).count();
         dash.set_open_reminders(open.to_string().into());
+        dash.set_next_timer(next_timer(&timers, utc).into());
+        dash.set_next_alarm(
+            next_alarm(&alarms, local, |n| n.with_timezone(&Local).naive_local()).into(),
+        );
+        dash.set_next_reminder(next_reminder(&reminders, local).into());
 
         let mut strip = vec![match &next_label {
             Some(l) => format!("NEXT ALARM {l}"),
@@ -394,9 +430,269 @@ impl DashController {
                 self.timers.set_row_data(i, row);
             }
         }
+        let next = SharedString::from(next_timer(&timers, utc));
+        let dash = ui.global::<Dash>();
+        if dash.get_next_timer() != next {
+            dash.set_next_timer(next);
+        }
+    }
+
+    /// The dashboard has just appeared (at start, or when the screensaver closes): open
+    /// Timers if one is running, otherwise the tab the user last tapped.
+    pub fn dashboard_shown(&self, ui: &AppWindow) {
+        let running = self
+            .store
+            .timers()
+            .map(|ts| ts.iter().any(|t| !t.is_paused()))
+            .unwrap_or(false);
+        let tab = if running {
+            DASH_TABS[0].to_string()
+        } else {
+            self.last_tab.borrow().clone()
+        };
+        ui.global::<Dash>().set_tab(tab.into());
     }
 
     pub fn info_strip(&self) -> String {
         self.info_strip.borrow().clone()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Deck tab bar: what's next on each tab (docs/DECK-REDESIGN-AGENT.md §4.3)
+
+/// The Deck dashboard's tabs, as saved in the `dash_tab` setting.
+pub const DASH_TABS: [&str; 3] = ["timers", "alarms", "reminders"];
+
+/// "6:30 AM" if it's today or within 12 hours, "WED 6:30 AM" within the week, else "22 DEC".
+fn when_short(at: NaiveDateTime, now: NaiveDateTime) -> String {
+    let ahead = at - now;
+    if at.date() == now.date() || ahead <= chrono::Duration::hours(12) {
+        time12(at.time())
+    } else if ahead < chrono::Duration::days(7) {
+        format!("{} {}", at.format("%a"), time12(at.time())).to_uppercase()
+    } else {
+        at.format("%-d %b").to_string().to_uppercase()
+    }
+}
+
+/// "TODAY", "TOMORROW", "WED" within the week, else "22 DEC".
+fn day_short(d: NaiveDate, now: NaiveDateTime) -> String {
+    let days = (d - now.date()).num_days();
+    match days {
+        0 => "TODAY".into(),
+        1 => "TOMORROW".into(),
+        2..=6 => d.format("%a").to_string().to_uppercase(),
+        _ => d.format("%-d %b").to_string().to_uppercase(),
+    }
+}
+
+/// Time left on the running timer that ends first; `PAUSED` if all are paused; `NONE`.
+pub fn next_timer(timers: &[Timer], now: DateTime<Utc>) -> String {
+    if timers.is_empty() {
+        return "NONE".into();
+    }
+    timers
+        .iter()
+        .filter(|t| !t.is_paused())
+        .map(|t| t.remaining(now))
+        .min()
+        .map(countdown_label)
+        .unwrap_or_else(|| "PAUSED".into())
+}
+
+/// The next enabled alarm; `ALL OFF` if none is on; `NONE`.
+pub fn next_alarm(
+    alarms: &[Alarm],
+    now: NaiveDateTime,
+    to_local: impl Fn(DateTime<Utc>) -> NaiveDateTime,
+) -> String {
+    if alarms.is_empty() {
+        return "NONE".into();
+    }
+    alarms
+        .iter()
+        .filter(|a| a.enabled)
+        .filter_map(|a| a.next_fire_utc)
+        .min()
+        .map(|n| when_short(to_local(n), now))
+        .unwrap_or_else(|| "ALL OFF".into())
+}
+
+/// The next open reminder with a time; `OVERDUE` if one has passed; just the day if the
+/// next one has no time; `NO DATE` if none has a date; `NONE`.
+pub fn next_reminder(reminders: &[Reminder], now: NaiveDateTime) -> String {
+    let open: Vec<_> = reminders.iter().filter(|r| !r.done).collect();
+    if open.is_empty() {
+        return "NONE".into();
+    }
+    let today = now.date();
+    let overdue = open.iter().any(|r| match (r.due_date, r.fires_at()) {
+        (_, Some(at)) => at < now,
+        (Some(d), None) => d < today,
+        _ => false,
+    });
+    if overdue {
+        return "OVERDUE".into();
+    }
+    if let Some(at) = open.iter().filter_map(|r| r.fires_at()).min() {
+        return when_short(at, now);
+    }
+    open.iter()
+        .filter_map(|r| r.due_date)
+        .min()
+        .map(|d| day_short(d, now))
+        .unwrap_or_else(|| "NO DATE".into())
+}
+
+/// Which tab a command-bar command adds to.
+fn tab_for(cmd: &command::Command) -> Option<&'static str> {
+    match cmd {
+        command::Command::StartTimer { .. } => Some("timers"),
+        command::Command::AddAlarm { .. } => Some("alarms"),
+        command::Command::AddReminder { .. } => Some("reminders"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{NaiveDate, NaiveTime, TimeZone};
+    use std::time::Duration;
+
+    // Tuesday 15 December 2026, 10:42.
+    fn now() -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, 15)
+            .unwrap()
+            .and_hms_opt(10, 42, 0)
+            .unwrap()
+    }
+    fn utc_now() -> DateTime<Utc> {
+        Utc.from_utc_datetime(&now())
+    }
+    fn at(day: u32, h: u32, m: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, day)
+            .unwrap()
+            .and_hms_opt(h, m, 0)
+            .unwrap()
+    }
+    fn timer(left_secs: u64, paused: bool) -> Timer {
+        let left = Duration::from_secs(left_secs);
+        Timer {
+            id: 1,
+            name: "Tea".into(),
+            total: Duration::from_secs(600),
+            ends_utc: (!paused).then(|| utc_now() + left),
+            paused_left: paused.then_some(left),
+        }
+    }
+    fn alarm(fires: Option<NaiveDateTime>, enabled: bool) -> Alarm {
+        Alarm {
+            id: 1,
+            time_local: NaiveTime::from_hms_opt(6, 30, 0).unwrap(),
+            days: 0,
+            label: String::new(),
+            enabled,
+            sound: "chime".into(),
+            next_fire_utc: fires.map(|f| Utc.from_utc_datetime(&f)),
+        }
+    }
+    fn reminder(date: Option<u32>, time: Option<(u32, u32)>, done: bool) -> Reminder {
+        Reminder {
+            id: 1,
+            text: "Call".into(),
+            due_date: date.map(|d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap()),
+            due_time: time.map(|(h, m)| NaiveTime::from_hms_opt(h, m, 0).unwrap()),
+            done,
+            source: Source::Local,
+            google_task_id: None,
+            google_list_id: None,
+            google_etag: None,
+            updated_utc: utc_now(),
+        }
+    }
+    fn local(u: DateTime<Utc>) -> NaiveDateTime {
+        u.naive_utc()
+    }
+
+    #[test]
+    fn next_timer_is_the_running_one_that_ends_first() {
+        assert_eq!(next_timer(&[], utc_now()), "NONE");
+        assert_eq!(next_timer(&[timer(60, true)], utc_now()), "PAUSED");
+        let timers = [timer(30, true), timer(600, false), timer(252, false)];
+        assert_eq!(next_timer(&timers, utc_now()), "4:12");
+    }
+
+    #[test]
+    fn next_alarm_formats_by_distance() {
+        assert_eq!(next_alarm(&[], now(), local), "NONE");
+        assert_eq!(next_alarm(&[alarm(None, false)], now(), local), "ALL OFF");
+        // Later today, and tomorrow morning within 12 hours: time only.
+        let today = [
+            alarm(Some(at(15, 17, 0)), true),
+            alarm(Some(at(16, 9, 0)), true),
+        ];
+        assert_eq!(next_alarm(&today, now(), local), "5:00 PM");
+        assert_eq!(
+            next_alarm(&[alarm(Some(at(15, 22, 30)), true)], now(), local),
+            "10:30 PM"
+        );
+        // More than 12 hours away: with the day.
+        assert_eq!(
+            next_alarm(&[alarm(Some(at(16, 23, 0)), true)], now(), local),
+            "WED 11:00 PM"
+        );
+        // A switched-off alarm doesn't count.
+        let mixed = [
+            alarm(Some(at(15, 11, 0)), false),
+            alarm(Some(at(17, 6, 30)), true),
+        ];
+        assert_eq!(next_alarm(&mixed, now(), local), "THU 6:30 AM");
+    }
+
+    #[test]
+    fn next_reminder_prefers_timed_and_flags_overdue() {
+        assert_eq!(next_reminder(&[], now()), "NONE");
+        assert_eq!(next_reminder(&[reminder(None, None, true)], now()), "NONE");
+        assert_eq!(
+            next_reminder(&[reminder(None, None, false)], now()),
+            "NO DATE"
+        );
+        assert_eq!(
+            next_reminder(&[reminder(Some(15), Some((9, 0)), false)], now()),
+            "OVERDUE"
+        );
+        assert_eq!(
+            next_reminder(&[reminder(Some(14), None, false)], now()),
+            "OVERDUE"
+        );
+        // A done reminder in the past isn't overdue.
+        let list = [
+            reminder(Some(14), None, true),
+            reminder(Some(16), None, false),
+            reminder(Some(15), Some((17, 0)), false),
+        ];
+        assert_eq!(next_reminder(&list, now()), "5:00 PM");
+        assert_eq!(
+            next_reminder(&[reminder(Some(15), None, false)], now()),
+            "TODAY"
+        );
+        assert_eq!(
+            next_reminder(&[reminder(Some(16), None, false)], now()),
+            "TOMORROW"
+        );
+        assert_eq!(
+            next_reminder(&[reminder(Some(18), None, false)], now()),
+            "FRI"
+        );
+        assert_eq!(
+            next_reminder(&[reminder(Some(28), None, false)], now()),
+            "28 DEC"
+        );
+        assert_eq!(
+            next_reminder(&[reminder(Some(18), Some((8, 0)), false)], now()),
+            "FRI 8:00 AM"
+        );
     }
 }
