@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod command;
 pub mod model;
+pub mod spoken;
 pub mod store;
 
 pub use store::{Store, StoreError};

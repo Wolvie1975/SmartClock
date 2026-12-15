@@ -1,0 +1,52 @@
+// One digit drawn as a continuous stroke. No font, no dots, no segments.
+// Used by the Tide, Track and Hour First clock faces (docs/DECK-REDESIGN-AGENT.md §2.3).
+export component StrokeDigit inherits Rectangle {
+    in property <int> digit;          // 0-9; anything else draws nothing
+    in property <length> weight;      // stroke thickness
+    in property <color> ink;
+    clip: true;                       // trims the ends of 1, 2, 4 and 7 flush with the box
+
+    // Centerline box in px: the outer box inset by half the stroke.
+    property <float> i: root.weight / 2px;
+    property <float> w: root.width / 1px - 2 * root.i;
+    property <float> h: root.height / 1px - 2 * root.i;
+    property <float> r: root.w / 2;                              // radius of 0, 2 and the bowls
+    property <float> b: 0.42 * root.h;                           // top of the lower bowl
+    property <float> q: min(root.r, (root.h - root.b) / 2);      // bowl radius, vertical
+
+    pure function p(x: float, y: float) -> string {
+        return x + " " + y + " ";
+    }
+    pure function arc(sweep: int, ry: float, x: float, y: float) -> string {
+        return "A " + root.r + " " + ry + " 0 0 " + sweep + " " + root.p(x, y);
+    }
+    pure function bowl() -> string {
+        return root.arc(1, q, w, b + q) + "L " + root.p(w, h - q) + root.arc(1, q, 0, h - q);
+    }
+    pure function outline() -> string {
+        if (digit == 0) { return "M " + p(0, r) + arc(1, r, w, r) + "L " + p(w, h - r) + arc(1, r, 0, h - r) + "Z"; }
+        if (digit == 1) { return "M " + p(0.14 * w, 0.2 * h) + "L " + p(0.62 * w, 0) + "L " + p(0.62 * w, h + i); }
+        if (digit == 2) { return "M " + p(0, r) + arc(1, r, w, r) + "C " + p(w, 0.56 * h) + p(0, 0.66 * h) + p(0, h) + "L " + p(w + i, h); }
+        if (digit == 3) { return "M " + p(0, 0) + "L " + p(w, 0) + "L " + p(r, b) + bowl(); }
+        if (digit == 4) { return "M " + p(0.72 * w, -0.14 * h) + "L " + p(0, 0.7 * h) + "L " + p(w + i, 0.7 * h) + "M " + p(0.76 * w, 0.42 * h) + "L " + p(0.76 * w, h + i); }
+        if (digit == 5) { return "M " + p(w, 0) + "L " + p(0, 0) + "L " + p(0, b) + "L " + p(r, b) + bowl(); }
+        if (digit == 6) { return "M " + p(w, r) + arc(0, r, 0, r) + "L " + p(0, h - q) + arc(0, q, w, h - q) + "L " + p(w, b + q) + arc(0, q, 0, b + q); }
+        if (digit == 7) { return "M " + p(-i, 0) + "L " + p(w, 0) + "L " + p(0.184 * w, 1.2 * h); }
+        if (digit == 8) { return "M " + p(r, 0) + arc(1, 0.22 * h, r, 0.44 * h) + arc(1, 0.22 * h, r, 0) + "Z M " + p(r, 0.44 * h) + arc(1, 0.28 * h, r, h) + arc(1, 0.28 * h, r, 0.44 * h) + "Z"; }
+        if (digit == 9) { return "M " + p(0, h - r) + arc(0, r, w, h - r) + "L " + p(w, q) + arc(0, q, 0, q) + "L " + p(0, h - b - q) + arc(0, q, w, h - b - q); }
+        return "";
+    }
+
+    Path {
+        width: 100%;
+        height: 100%;
+        // Slint already insets a Path by half its stroke, so the viewbox is the centerline box.
+        // Keep it this way: a viewbox the size of the outer box makes the digits too small.
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        commands: root.outline();
+        stroke: root.ink;
+        stroke-width: root.weight;
+        stroke-line-join: round;
+    }
+}
