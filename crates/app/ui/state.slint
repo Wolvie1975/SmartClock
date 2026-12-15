@@ -130,6 +130,9 @@ export global Weather {
     in property <string> temp;
     in property <string> condition;
     in property <string> details;
+    in property <string> details-short;   // feels and wind only (Deck)
+    in property <string> updated-time;    // "10:30 AM" (Deck)
+    in property <bool> offline;           // the last fetch failed
     in property <string> hilo;
     in property <[HourCell]> hours;
     in property <[DayCell]> days;

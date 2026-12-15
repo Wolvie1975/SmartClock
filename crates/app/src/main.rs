@@ -413,6 +413,7 @@ fn main() -> anyhow::Result<()> {
                     .to_uppercase()
                     .into(),
             );
+            ui.set_date_short(now.format("%a, %-d %b").to_string().to_uppercase().into());
             ui.set_week_label(format!("WEEK {}", now.iso_week().week()).into());
             ui.set_day_progress(now.num_seconds_from_midnight() as f32 / 86_400.0);
             dash.tick(&ui);

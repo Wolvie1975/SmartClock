@@ -4,7 +4,7 @@ import { ClockFace } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
 import { TextButton, Toggle, Check } from "widgets/controls.slint";
 import { Dash, TimerRow, AlarmRow, ReminderRow, Leaf } from "state.slint";
-import { WeatherPanel } from "weather.slint";
+import { WeatherPanel, DeckWeatherPanel } from "weather.slint";
 import { LeafColumn } from "widgets/leaf-column.slint";
 
 // ---------------------------------------------------------------------------
@@ -368,14 +368,11 @@ export component Dashboard inherits Rectangle {
         bar.focus-input();
     }
 
-    property <length> side-pad: Theme.page-pad;
-    property <length> weather-width: Theme.deck ? 560 * Theme.u : 640 * Theme.u;
-    property <length> clock-room:
-        (root.width - 2 * root.side-pad) / 2;
-    // Compact face, 720:300. Desktop: 864×360u. Deck: fits the top row under the date label.
-    property <length> clock-width: max(0px, min(
-        root.clock-room,
-        Theme.deck ? (232 - 16 - 40) * Theme.u * 720 / 300 : 864 * Theme.u));
+    // Desktop top row. The Deck page has its own layout.
+    property <length> weather-width: 640 * Theme.u;
+    property <length> clock-room: (root.width - 2 * Theme.page-pad) / 2;
+    // Compact face, 864×360u.
+    property <length> clock-width: max(0px, min(root.clock-room, 864 * Theme.u));
 
     VerticalLayout {
         padding-left: Theme.page-pad;
@@ -386,12 +383,12 @@ export component Dashboard inherits Rectangle {
 
         // No `width: parent.width`: that ignores the page padding and pushes the right edge off
         // the screen. The layout gives this row the width inside the padding.
-        top-row := Rectangle {
-            height: Theme.deck ? 232 * Theme.u : 560 * Theme.u;
+        if !Theme.deck: top-row := Rectangle {
+            height: 560 * Theme.u;
 
             weather := WeatherPanel {
                 width: root.weather-width;
-                height: Theme.deck ? parent.height : parent.height - 48 * Theme.u;
+                height: parent.height - 48 * Theme.u;
                 x: parent.width / 2 + (parent.width / 2 - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 clip: true;
@@ -490,70 +487,109 @@ export component Dashboard inherits Rectangle {
             }
         }
 
-        // Deck 2x2 grid
-        if Theme.deck: VerticalLayout {
+        // Deck page (docs/DECK-REDESIGN-AGENT.md §4.1): clock 720 and weather 472 on top,
+        // Timers · Alarms · Reminders 800 and Leaf 400 below, all 300u tall.
+        if Theme.deck: HorizontalLayout {
             vertical-stretch: 1;
-            spacing: 16 * Theme.u;
+            min-height: 0;
+            preferred-height: 300 * Theme.u;
+            spacing: 24 * Theme.u;
+            ClockFace {
+                horizontal-stretch: 720;
+                preferred-width: 720 * Theme.u;
+                min-width: 0;
+                face: root.clock-face;
+                compact: true;
+                hour: root.hour;
+                minute: root.minute;
+                second: root.second;
+                ampm: root.ampm;
+                spoken-hour: root.spoken-hour;
+                spoken-minute: root.spoken-minute;
+                spoken-second: root.spoken-second;
+            }
+            DeckWeatherPanel {
+                horizontal-stretch: 472;
+                preferred-width: 472 * Theme.u;
+                min-width: 0;
+            }
+        }
 
-            HorizontalLayout {
-                vertical-stretch: 1;
-                spacing: 16 * Theme.u;
-                Column {
-                    width: (parent.width - 32 * Theme.u - Theme.hairline) / 2;
-                    title: "TIMERS";
-                    count: Dash.timers.length;
-                    add => { root.prefill("timer "); }
-                    dtl := Flickable {
-                        vertical-stretch: 1;
-                        VerticalLayout {
-                            width: dtl.width;
-                            alignment: start;
-                            for t in Dash.timers: TimerItem { item: t; }
-                            if Dash.timers.length == 0: Empty { text: "NONE · TRY “TEA TIMER 4M”"; }
+        if Theme.deck: HorizontalLayout {
+            vertical-stretch: 1;
+            min-height: 0;
+            preferred-height: 300 * Theme.u;
+            spacing: 16 * Theme.u;
+            // Until the tabbed panel (§4.3): the three lists side by side.
+            Rectangle {
+                horizontal-stretch: 800;
+                preferred-width: 800 * Theme.u;
+                min-width: 0;
+                clip: true;
+                border-width: Theme.hairline;
+                border-color: Theme.line;
+                border-radius: Theme.radius;
+                HorizontalLayout {
+                    padding: 8 * Theme.u;
+                    spacing: 8 * Theme.u;
+                    Column {
+                        horizontal-stretch: 1;
+                        title: "TIMERS";
+                        count: Dash.timers.length;
+                        add => { root.prefill("timer "); }
+                        dtl := Flickable {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                width: dtl.width;
+                                alignment: start;
+                                for t in Dash.timers: TimerItem { item: t; }
+                                if Dash.timers.length == 0: Empty { text: "NONE"; }
+                            }
                         }
                     }
-                }
-                Rectangle { width: Theme.hairline; background: Theme.line; }
-                Column {
-                    width: (parent.width - 32 * Theme.u - Theme.hairline) / 2;
-                    title: "ALARMS";
-                    count: Dash.alarms.length;
-                    add => { root.prefill("alarm "); }
-                    dal := Flickable {
-                        vertical-stretch: 1;
-                        VerticalLayout {
-                            width: dal.width;
-                            alignment: start;
-                            for a in Dash.alarms: AlarmItem { item: a; }
-                            if Dash.alarms.length == 0: Empty { text: "NONE · TRY “ALARM 7AM WEEKDAYS”"; }
+                    Column {
+                        horizontal-stretch: 1;
+                        title: "ALARMS";
+                        count: Dash.alarms.length;
+                        add => { root.prefill("alarm "); }
+                        dal := Flickable {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                width: dal.width;
+                                alignment: start;
+                                for a in Dash.alarms: AlarmItem { item: a; }
+                                if Dash.alarms.length == 0: Empty { text: "NONE"; }
+                            }
+                        }
+                    }
+                    Column {
+                        horizontal-stretch: 1;
+                        title: "REMINDERS";
+                        count: Dash.open-reminders;
+                        add => { root.prefill("remind me to "); }
+                        drl := Flickable {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                width: drl.width;
+                                alignment: start;
+                                for r in Dash.reminders: ReminderItem { item: r; }
+                                if Dash.reminders.length == 0: Empty { text: "NONE"; }
+                            }
                         }
                     }
                 }
             }
-
-            Rectangle { height: Theme.hairline; background: Theme.line; }
-
-            HorizontalLayout {
-                vertical-stretch: 1;
-                spacing: 16 * Theme.u;
-                Column {
-                    width: (parent.width - 32 * Theme.u - Theme.hairline) / 2;
-                    title: "REMINDERS";
-                    count: Dash.open-reminders;
-                    add => { root.prefill("remind me to "); }
-                    drl := Flickable {
-                        vertical-stretch: 1;
-                        VerticalLayout {
-                            width: drl.width;
-                            alignment: start;
-                            for r in Dash.reminders: ReminderItem { item: r; }
-                            if Dash.reminders.length == 0: Empty { text: "NONE · TRY “REMIND ME TO …”"; }
-                        }
-                    }
-                }
-                Rectangle { width: Theme.hairline; background: Theme.line; }
-                LeafColumn {
-                    width: (parent.width - 32 * Theme.u - Theme.hairline) / 2;
+            Rectangle {
+                horizontal-stretch: 400;
+                preferred-width: 400 * Theme.u;
+                min-width: 0;
+                border-width: Theme.hairline;
+                border-color: Theme.line;
+                border-radius: Theme.radius;
+                HorizontalLayout {
+                    padding-left: 18 * Theme.u;
+                    padding-right: 18 * Theme.u;
+                    LeafColumn { }
                 }
             }
         }

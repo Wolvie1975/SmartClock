@@ -19,7 +19,9 @@ component Tab inherits Rectangle {
     in property <bool> active;
     callback clicked();
     min-width: Theme.touch;
-    height: Theme.touch;
+    // On the Deck a tab fills the 64u header, so its label lines up with the others and its
+    // underline sits on the header's bottom edge.
+    height: Theme.deck ? 64 * Theme.u : Theme.touch;
     HorizontalLayout {
         padding-left: 4 * Theme.u;
         padding-right: 4 * Theme.u;
@@ -67,6 +69,7 @@ export component AppWindow inherits Window {
     in property <int> clock-minute: 0;
     in property <int> clock-second: 0;
     in property <string> date-label: "";
+    in property <string> date-short: "";   // "TUE, 15 DEC" (Deck header)
     in property <string> tz-label: "";
     in property <string> week-label: "";
     in property <string> info-strip: "";
@@ -107,6 +110,8 @@ export component AppWindow inherits Window {
 
     // CLOSE asks once before quitting, because alarms stop when the app closes.
     property <bool> confirm-close: false;
+    // The Deck hides the tabs while confirming, so the short question fits.
+    property <bool> deck-confirm: Theme.deck && root.confirm-close;
 
     // Pointer activity anywhere in the window.
     TouchArea {
@@ -144,11 +149,11 @@ export component AppWindow inherits Window {
                     padding-left: Theme.page-pad;
                     padding-right: Theme.page-pad;
                     spacing: 32 * Theme.u;
-                    Label { text: "SMART CLOCK"; color: Theme.text; vertical-alignment: center; }
+                    Label { text: Theme.deck ? root.date-short : "SMART CLOCK"; color: Theme.text; vertical-alignment: center; }
                     Rectangle { width: 32 * Theme.u; }
-                    Tab { text: "DASHBOARD"; active: root.screen == Screen.dashboard; clicked => { root.screen = Screen.dashboard; } }
-                    Tab { text: "ASSISTANT"; active: root.screen == Screen.assistant; clicked => { root.screen = Screen.assistant; } }
-                    Tab { text: "SETTINGS";  active: root.screen == Screen.settings;  clicked => { root.screen = Screen.settings; } }
+                    if !root.deck-confirm: Tab { text: "DASHBOARD"; active: root.screen == Screen.dashboard; clicked => { root.screen = Screen.dashboard; } }
+                    if !root.deck-confirm: Tab { text: "ASSISTANT"; active: root.screen == Screen.assistant; clicked => { root.screen = Screen.assistant; } }
+                    if !root.deck-confirm: Tab { text: "SETTINGS";  active: root.screen == Screen.settings;  clicked => { root.screen = Screen.settings; } }
                     Rectangle { horizontal-stretch: 1; }
                     VerticalLayout {
                         alignment: center;
@@ -169,7 +174,7 @@ export component AppWindow inherits Window {
                     if root.confirm-close: HorizontalLayout {
                         spacing: 20 * Theme.u;
                         Label {
-                            text: "CLOSE THE CLOCK? ALARMS WON'T RING WHILE IT'S CLOSED";
+                            text: Theme.deck ? "CLOSE? ALARMS WON’T RING" : "CLOSE THE CLOCK? ALARMS WON'T RING WHILE IT'S CLOSED";
                             color: Theme.accent-text;
                             vertical-alignment: center;
                         }

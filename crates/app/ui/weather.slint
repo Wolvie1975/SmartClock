@@ -112,3 +112,127 @@ export component WeatherPanel inherits Rectangle {
         }
     }
 }
+
+// Deck weather: a slate panel with no border (docs/DECK-REDESIGN-AGENT.md §4.2). Designed at
+// 472×300u; positions are from its top left.
+export component DeckWeatherPanel inherits Rectangle {
+    background: Theme.weather-bg;
+    border-radius: Theme.radius;
+    clip: true;
+
+    if !Weather.has-data: VerticalLayout {
+        alignment: center;
+        padding: 24 * Theme.u;
+        spacing: 12 * Theme.u;
+        Label {
+            text: Weather.place == "" ? "WEATHER" : "WEATHER · " + Weather.place;
+            color: Theme.text;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        Label {
+            text: Weather.message;
+            color: Theme.weather-muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if Weather.has-data: Rectangle {
+        // Place and updated time. The place elides first.
+        HorizontalLayout {
+            x: 20 * Theme.u;
+            y: 20 * Theme.u;
+            width: parent.width - 38 * Theme.u;
+            height: 28 * Theme.u;
+            spacing: 16 * Theme.u;
+            Label {
+                horizontal-stretch: 1;
+                min-width: 0;
+                text: Weather.place;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Label {
+                text: Weather.updated-time + (Weather.offline ? " · OFFLINE" : "");
+                color: Weather.offline ? Theme.text : Theme.weather-muted;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            x: 18 * Theme.u;
+            // Top of an 84u box at 62u; centered, since a Text is taller than its font size.
+            y: (62 + 84 / 2) * Theme.u - self.height / 2;
+            text: Weather.temp;
+            font-family: Theme.mono;
+            font-size: 84 * Theme.u;
+            font-weight: 300;
+            color: Theme.text;
+        }
+        Text {
+            x: 190 * Theme.u;
+            y: 66 * Theme.u;
+            width: parent.width - self.x - 20 * Theme.u;
+            text: Weather.condition;
+            font-family: Theme.mono;
+            font-size: 30 * Theme.u;
+            letter-spacing: 1.5 * Theme.u;
+            color: Theme.accent-text;
+            overflow: elide;
+        }
+        Label {
+            x: 190 * Theme.u;
+            y: 110 * Theme.u;
+            width: parent.width - self.x - 20 * Theme.u;
+            text: Weather.hilo;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Label {
+            x: 20 * Theme.u;
+            y: 160 * Theme.u;
+            width: parent.width - 40 * Theme.u;
+            text: Weather.details-short;
+            color: Theme.weather-muted;
+            overflow: elide;
+        }
+
+        // Band: entries 0, 2, 4 and 6, covering the next eight hours.
+        Rectangle {
+            x: 0;
+            y: 200 * Theme.u;
+            width: parent.width;
+            height: parent.height - self.y;
+            background: Theme.weather-band;
+
+            for h[idx] in Weather.hours: Rectangle {
+                property <int> slot: idx / 2;
+                visible: Math.mod(idx, 2) == 0 && idx <= 6;
+                x: (parent.width - 4 * 118 * Theme.u) / 2 + self.slot * 118 * Theme.u;
+                y: 0;
+                width: 118 * Theme.u;
+                height: parent.height;
+                Label {
+                    y: 14 * Theme.u;
+                    width: parent.width;
+                    text: h.hour;
+                    color: Theme.weather-muted;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    y: 50 * Theme.u;
+                    width: parent.width;
+                    text: h.temp;
+                    font-family: Theme.mono;
+                    font-size: 32 * Theme.u;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
