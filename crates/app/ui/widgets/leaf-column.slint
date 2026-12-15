@@ -153,3 +153,236 @@ export component LeafColumn inherits VerticalLayout {
         overflow: elide;
     }
 }
+
+// ---------------------------------------------------------------------------
+// Deck (docs/DECK-REDESIGN-AGENT.md §4.4)
+
+// Battery, 362×76u. The solid part is the real level and never moves; the filling part
+// grows from `now` to `target` over 2.1 s, fades over 0.9 s, and repeats.
+export component LeafBattery inherits Rectangle {
+    in property <float> now;      // 0..1
+    in property <float> target;   // 0..1
+    in property <bool> animate;
+
+    width: 362 * Theme.u;
+    height: 76 * Theme.u;
+
+    // A 100 ms step, not animation-tick(): that would redraw at the full frame rate for hours.
+    property <float> phase: 0;
+    Timer {
+        interval: 100ms;
+        running: root.animate;
+        triggered => { root.phase = Math.mod(root.phase + 1 / 30, 1); }   // 3 s loop
+    }
+
+    property <length> inner-x: 8 * Theme.u;
+    property <length> inner-w: 334 * Theme.u;
+
+    // Shell and nub
+    Rectangle {
+        x: 0;
+        width: 350 * Theme.u;
+        height: root.height;
+        border-width: 3 * Theme.u;
+        border-color: Theme.text;
+        border-radius: 10 * Theme.u;
+    }
+    Rectangle {
+        x: 350 * Theme.u;
+        y: (root.height - self.height) / 2;
+        width: 10 * Theme.u;
+        height: 28 * Theme.u;
+        border-radius: 2 * Theme.u;
+        background: Theme.text;
+    }
+
+    // Charge so far
+    Rectangle {
+        x: root.inner-x;
+        y: 8 * Theme.u;
+        width: root.inner-w * clamp(root.now, 0, 1);
+        height: root.height - 16 * Theme.u;
+        border-radius: 3 * Theme.u;
+        background: Theme.accent-fill;
+    }
+    // Filling
+    if root.animate: Rectangle {
+        x: root.inner-x + root.inner-w * clamp(root.now, 0, 1);
+        y: 8 * Theme.u;
+        width: root.inner-w * max(0, clamp(root.target, 0, 1) - clamp(root.now, 0, 1)) * min(1, root.phase / 0.7);
+        height: root.height - 16 * Theme.u;
+        background: Theme.accent-fill;
+        opacity: root.phase < 0.7 ? 0.5 : 0.5 * (1 - root.phase) / 0.3;
+    }
+    // Target
+    Rectangle {
+        x: root.inner-x + root.inner-w * clamp(root.target, 0, 1) - 1.5 * Theme.u;
+        y: 8 * Theme.u;
+        width: 3 * Theme.u;
+        height: root.height - 16 * Theme.u;
+        background: Theme.text;
+    }
+}
+
+// Text centered on a design-unit line, so it sits where the concept puts it.
+component LeafLine inherits Text {
+    in property <float> center;   // y of the text's center, in u
+    y: root.center * Theme.u - self.height / 2;
+    x: 20 * Theme.u;
+    width: 360 * Theme.u;
+}
+
+// The Deck's Leaf panel, 400×300u, outlined like the tabbed panel.
+export component DeckLeafPanel inherits Rectangle {
+    // False while something covers the dashboard, so the battery stops moving.
+    in property <bool> showing: true;
+
+    border-width: Theme.hairline;
+    border-color: Theme.line;
+    border-radius: Theme.radius;
+    clip: true;
+
+    property <bool> charging: Leaf.state == "charging";
+    property <bool> done: Leaf.state == "done";
+
+    // Header
+    HorizontalLayout {
+        x: 20 * Theme.u;
+        y: 14 * Theme.u;
+        width: parent.width - 40 * Theme.u;
+        height: 34 * Theme.u;
+        Label { text: "LEAF"; color: Theme.text; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Label {
+            text: Leaf.active
+                ? (Leaf.warning != "" ? "CAN’T REACH" : root.charging ? "CHARGING" : "DONE")
+                : (Leaf.state == "off" ? "OFF" : Leaf.state == "offline" ? "OFFLINE" : "IDLE");
+            color: Leaf.active && Leaf.warning == "" ? Theme.accent-text : Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+
+    // Charging and done
+    if Leaf.active: Rectangle {
+        Text {
+            x: 18 * Theme.u;
+            y: 92 * Theme.u - self.height / 2;
+            text: Leaf.pct;
+            font-family: Theme.mono;
+            font-size: 76 * Theme.u;
+            font-weight: 300;
+            color: root.done ? Theme.accent-text : Theme.text;
+        }
+        VerticalLayout {
+            x: 192 * Theme.u;
+            y: 58 * Theme.u;
+            height: 70 * Theme.u;
+            alignment: start;
+            width: parent.width - self.x - 20 * Theme.u;
+            spacing: 8 * Theme.u;
+            Label { text: Leaf.pct-sub; overflow: elide; }
+            if root.charging: Label { text: Leaf.range; color: Theme.text; overflow: elide; }
+        }
+        LeafBattery {
+            x: 18 * Theme.u;
+            y: 140 * Theme.u;
+            now: Leaf.now;
+            target: Leaf.target;
+            animate: root.charging && Leaf.warning == "" && root.showing;
+        }
+        LeafLine {
+            center: 242;
+            text: Leaf.headline;
+            font-family: Theme.mono;
+            font-size: Theme.label;
+            letter-spacing: Theme.label-spacing;
+            color: Theme.accent-text;
+            overflow: elide;
+        }
+        LeafLine {
+            center: 274;
+            text: Leaf.line2;
+            font-family: Theme.mono;
+            font-size: Theme.label;
+            letter-spacing: Theme.label-spacing;
+            color: Theme.text;
+            overflow: elide;
+        }
+    }
+
+    // Idle: no battery, since an empty one would read as 0%.
+    if Leaf.state == "idle": Rectangle {
+        LeafLine {
+            center: 108;
+            text: "Ready to charge";
+            font-family: Theme.sans;
+            font-size: 44 * Theme.u;
+            color: Theme.text;
+            overflow: elide;
+        }
+        if Leaf.target > 0: LeafLine {
+            center: 158;
+            text: "CHARGE TARGET " + Math.round(Leaf.target * 100) + "%";
+            font-family: Theme.mono;
+            font-size: Theme.label;
+            letter-spacing: Theme.label-spacing;
+            color: Theme.accent-text;
+            overflow: elide;
+        }
+        Rectangle {
+            x: 20 * Theme.u;
+            y: 205 * Theme.u;
+            width: parent.width - 40 * Theme.u;
+            height: Theme.hairline;
+            background: Theme.line;
+        }
+        LeafLine {
+            center: 234;
+            text: "CONNECTED";
+            font-family: Theme.mono;
+            font-size: Theme.label;
+            letter-spacing: Theme.label-spacing;
+            color: Theme.muted;
+        }
+        LeafLine {
+            center: 266;
+            text: Leaf.updated;
+            font-family: Theme.mono;
+            font-size: Theme.label;
+            letter-spacing: Theme.label-spacing;
+            color: Theme.muted;
+            overflow: elide;
+        }
+    }
+
+    if Leaf.state == "offline": VerticalLayout {
+        x: 20 * Theme.u;
+        y: 76 * Theme.u;
+        width: parent.width - 40 * Theme.u;
+        spacing: 16 * Theme.u;
+        alignment: start;
+        Text {
+            text: "Can’t reach My-Dashboard";
+            font-family: Theme.sans;
+            font-size: 30 * Theme.u;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Label { text: "CHECK THE CONNECTION"; wrap: word-wrap; }
+    }
+
+    if Leaf.state == "off": VerticalLayout {
+        x: 20 * Theme.u;
+        y: 76 * Theme.u;
+        width: parent.width - 40 * Theme.u;
+        spacing: 16 * Theme.u;
+        alignment: start;
+        Text {
+            text: "Not set up";
+            font-family: Theme.sans;
+            font-size: 44 * Theme.u;
+            color: Theme.text;
+        }
+        Label { text: "ADD THE MY-DASHBOARD URL IN SETTINGS"; wrap: word-wrap; }
+    }
+}

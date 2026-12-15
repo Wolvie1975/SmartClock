@@ -5,7 +5,7 @@ import { DayTimeline } from "widgets/timeline.slint";
 import { TextButton, Toggle, Check } from "widgets/controls.slint";
 import { Dash, TimerRow, AlarmRow, ReminderRow, Leaf } from "state.slint";
 import { WeatherPanel, DeckWeatherPanel } from "weather.slint";
-import { LeafColumn } from "widgets/leaf-column.slint";
+import { LeafColumn, DeckLeafPanel } from "widgets/leaf-column.slint";
 
 // ---------------------------------------------------------------------------
 // Columns
@@ -665,14 +665,35 @@ component CommandBar inherits Rectangle {
                 visible: input.text == "";
                 x: 0;
                 height: parent.height;
-                text: "TIMER 20M · ALARM 7AM WEEKDAYS · OR ASK ANYTHING";
+                text: Theme.deck
+                    ? "TIMER 20M · ALARM 7AM · OR ASK ANYTHING"
+                    : "TIMER 20M · ALARM 7AM WEEKDAYS · OR ASK ANYTHING";
                 font-family: Theme.mono;
                 font-size: Theme.small(16);
                 color: Theme.muted;
                 vertical-alignment: center;
             }
         }
-        if Dash.result != "": HorizontalLayout {
+        // Deck: no BUILT-IN label, and the result elides so UNDO always fits.
+        if Theme.deck && Dash.result != "": HorizontalLayout {
+            max-width: 900 * Theme.u;
+            spacing: 14 * Theme.u;
+            Label {
+                horizontal-stretch: 1;
+                min-width: 0;
+                text: Dash.result;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if Dash.can-undo: Centered {
+                TextButton {
+                    text: "UNDO";
+                    clicked => { Dash.undo(); }
+                }
+            }
+        }
+        if !Theme.deck && Dash.result != "": HorizontalLayout {
             spacing: 14 * Theme.u;
             if Dash.result-builtin: Label {
                 text: "BUILT-IN · NO AI USED";
@@ -703,6 +724,8 @@ export component Dashboard inherits Rectangle {
     in property <int> second;
     in property <string> date-label;
     in property <float> day-progress;
+    // A takeover is open over the dashboard.
+    in property <bool> covered;
 
     background: Theme.bg;
 
@@ -869,18 +892,11 @@ export component Dashboard inherits Rectangle {
                 min-width: 0;
                 add(text) => { root.prefill(text); }
             }
-            Rectangle {
+            DeckLeafPanel {
                 horizontal-stretch: 400;
                 preferred-width: 400 * Theme.u;
                 min-width: 0;
-                border-width: Theme.hairline;
-                border-color: Theme.line;
-                border-radius: Theme.radius;
-                HorizontalLayout {
-                    padding-left: 18 * Theme.u;
-                    padding-right: 18 * Theme.u;
-                    LeafColumn { }
-                }
+                showing: !root.covered;
             }
         }
 

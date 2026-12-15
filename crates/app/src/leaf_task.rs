@@ -435,5 +435,7 @@ impl LeafController {
         g.set_takeover_pct(d.takeover_pct.into());
         g.set_takeover_detail(d.takeover_detail.into());
         g.set_status(d.status.into());
+        g.set_updated(d.updated.into());
+        g.set_range(d.range.into());
     }
 }

@@ -267,6 +267,10 @@ pub struct LeafDisplay {
     pub takeover_pct: String,
     pub takeover_detail: String,
     pub status: String,
+    /// "UPDATED 10:40 AM" after a successful poll (Deck Leaf panel).
+    pub updated: String,
+    /// "34% → 85%" during a session (Deck Leaf panel).
+    pub range: String,
 }
 
 pub fn display<Tz: TimeZone>(state: &ChargeState, now: DateTime<Utc>, tz: &Tz) -> LeafDisplay
@@ -287,8 +291,20 @@ where
         state: view.as_str(),
         active: view.is_active(),
         status,
+        updated: match view {
+            LeafView::Off | LeafView::Offline => String::new(),
+            _ => state
+                .last_ok
+                .map(|t| format!("UPDATED {}", format_time(t, tz)))
+                .unwrap_or_default(),
+        },
         ..Default::default()
     };
+    // Idle: no battery level (My-Dashboard only sends one during a charge), but the
+    // charge target is known. 0 means it hasn't been received yet.
+    if view == LeafView::Idle && state.target_pct > 0 {
+        out.target = state.target_pct as f32 / 100.0;
+    }
 
     let Some(session) = &state.last_session else {
         return out;
@@ -298,6 +314,7 @@ where
     }
 
     let c = compute_now(session, state.target_pct, now);
+    out.range = format!("{}% → {}%", session.start_pct, state.target_pct);
     let stop_str = format_time(session.stop_at, tz);
     let plug_str = format_time(session.plugged_in_at, tz);
     let updated_str = state
@@ -552,6 +569,34 @@ mod tests {
     }
 
     #[test]
+    fn display_idle_passes_the_charge_target() {
+        let tz = cst();
+        let now = dt("2026-12-04T16:40:00Z"); // 10:40 AM CST
+        // Never charged: no target yet.
+        let mut state = ChargeState {
+            configured: true,
+            last_ok: Some(now),
+            ..Default::default()
+        };
+        assert_eq!(display(&state, now, &tz).target, 0.0);
+
+        let idle = parse_snapshot(r#"{"charge":{"target_pct":80,"session":null}}"#).unwrap();
+        state.apply(
+            ChargeEvent::Session {
+                target_pct: idle.target_pct,
+                session: idle.session,
+            },
+            now,
+        );
+        let d = display(&state, now, &tz);
+        assert_eq!(d.state, "idle");
+        assert!((d.target - 0.80).abs() < 1e-4);
+        assert_eq!(d.now, 0.0);
+        assert_eq!(d.updated, "UPDATED 10:40 AM");
+        assert_eq!(d.range, "");
+    }
+
+    #[test]
     fn display_charging_and_done_match_spec() {
         let info = parse_snapshot(sample_json()).unwrap();
         let tz = cst();
@@ -576,6 +621,8 @@ mod tests {
         assert_eq!(d.badge, "CHARGING · TO 85%");
         assert_eq!(d.footer, "COLD BAND · 3.5 MIN/1% · UPDATED 10:20 PM");
         assert_eq!(d.warning, "");
+        assert_eq!(d.range, "34% → 85%");
+        assert_eq!(d.updated, "UPDATED 10:20 PM");
         assert_eq!(d.strip_pct, "LEAF ~53%");
         assert_eq!(d.strip_stop, "STOP AT 12:10 AM");
         assert_eq!(d.strip_left, "1 H 50 M LEFT");

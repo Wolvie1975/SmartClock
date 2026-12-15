@@ -200,6 +200,7 @@ export component AppWindow inherits Window {
             }
 
             if root.screen == Screen.dashboard: Dashboard {
+                covered: root.overlay != Overlay.none;
                 ampm: root.ampm;
                 clock-face: root.clock-face;
                 spoken-hour: root.spoken-hour;
