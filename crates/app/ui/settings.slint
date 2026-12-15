@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { TextButton, Check } from "widgets/controls.slint";
 import { ClockFace } from "widgets/clock-faces.slint";
-import { Leaf, Display } from "state.slint";
+import { Chat, Leaf, Display } from "state.slint";
 import { Slider } from "std-widgets.slint";
 
 component ClockFaceOption inherits Rectangle {
@@ -840,6 +840,66 @@ export component SettingsScreen inherits Rectangle {
                         text: "CHECK GNOME ONLINE ACCOUNTS";
                         enabled: !root.google-busy;
                         clicked => { root.connect-calendar(); }
+                    }
+                }
+            }
+        }
+
+        // Deck: the Assistant has no room for its privacy column, so its facts live here.
+        if Theme.deck: VerticalLayout {
+            spacing: 20 * Theme.u;
+            Label {
+                text: "ASSISTANT PRIVACY";
+                color: Theme.text;
+                font-size: Theme.title(24);
+                font-weight: 600;
+            }
+            Rectangle {
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.panel;
+                border-radius: 8 * Theme.u;
+
+                VerticalLayout {
+                    padding-left: 20 * Theme.u;
+                    padding-right: 20 * Theme.u;
+                    padding-top: 20 * Theme.u;
+                    padding-bottom: 20 * Theme.u;
+                    spacing: 16 * Theme.u;
+                    HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        Label { width: 220 * Theme.u; text: "LOCAL MODEL"; color: Theme.muted; vertical-alignment: center; }
+                        Label { text: Chat.local-model; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        Label { width: 220 * Theme.u; text: "ADDRESS"; color: Theme.muted; vertical-alignment: center; }
+                        Label { text: Chat.local-address; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        Label { width: 220 * Theme.u; text: "STATUS"; color: Theme.muted; vertical-alignment: center; }
+                        Label {
+                            text: Chat.local-status;
+                            color: Chat.local-status == "READY" ? Theme.accent-text : Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        Label { width: 220 * Theme.u; text: "CLOUD"; color: Theme.muted; vertical-alignment: center; }
+                        Label { text: Chat.cloud-status; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                    }
+                    Text {
+                        // An explicit width: inside the `if`, a wrapped text otherwise reports one
+                        // line to the Flickable and the SAVE row can't be scrolled into view.
+                        width: root.width - 2 * Theme.page-pad - 40 * Theme.u;
+                        text: "Every conversation starts on LOCAL and is answered by the model on this device. Nothing leaves the device unless you switch a conversation to CLOUD, and cloud replies are labelled. Clock commands are handled without any AI.";
+                        font-family: Theme.sans;
+                        font-size: Theme.small(15);
+                        color: Theme.muted;
+                        wrap: word-wrap;
                     }
                 }
             }

@@ -572,6 +572,7 @@ mod tests {
     fn display_idle_passes_the_charge_target() {
         let tz = cst();
         let now = dt("2026-12-04T16:40:00Z"); // 10:40 AM CST
+
         // Never charged: no target yet.
         let mut state = ChargeState {
             configured: true,
