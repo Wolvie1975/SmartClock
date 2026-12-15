@@ -21,12 +21,16 @@ export global Theme {
     out property <color> accent-fill: dark ? #C6F36B : #A6CF4A;   // buttons, progress, markers
     out property <color> accent-text: dark ? #C6F36B : #3A520C;   // accent-colored text/icons
     out property <color> on-accent:   dark ? #0E0E0C : #1A1A17;   // text on accent fills
+    out property <color> tide-fill:   dark ? #2A3417 : #B3C585;   // Tide clock face fill
+
+    // Deck weather panel (slate)
+    out property <color> weather-bg:    dark ? #1B2E3A : #AFC0C9;
+    out property <color> weather-band:  dark ? #13222C : #A4B7C2;  // hourly band
+    out property <color> weather-muted: dark ? #A9B4B8 : #39434A;
 
     // Type
     out property <string> mono: "JetBrains Mono";
     out property <string> sans: "Inter Tight";
-    out property <length> clock-idle:      (deck ? 340 : 480) * u;  // weight 300
-    out property <length> clock-dashboard: (deck ? 140 : 320) * u;  // weight 300
     out property <length> clock-alarm:     (deck ? 240 : 400) * u;  // weight 300
     out property <length> countdown:       (deck ? 340 : 560) * u;  // timer takeover, weight 300
     out property <length> label:           (deck ? 24 * text-scale : 13) * u; // uppercase mono

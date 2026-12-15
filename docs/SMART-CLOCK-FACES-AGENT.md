@@ -1,5 +1,7 @@
 # Agent task: rebuild the Chronograph, Tape and Dot matrix clock faces
 
+> **Replaced (2026-12-15).** These faces were removed. Tide, Track, Hour First and Spoken replace every old face; see [DECK-REDESIGN-AGENT.md](DECK-REDESIGN-AGENT.md). The concept images this file names below have been deleted. Kept for history only; do not build from it.
+
 **Repo:** `Wolvie1975/SmartClock` · **Branch:** `development` · **Crate:** `crates/app` (package `smart-clock`)
 
 This document contains everything you need. Do not redesign anything. Copy the code exactly as written.

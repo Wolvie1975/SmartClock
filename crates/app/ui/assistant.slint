@@ -10,7 +10,7 @@ component Hairline inherits Rectangle {
 
 // LOCAL / CLOUD switch.
 component RouteSwitch inherits Rectangle {
-    width: 220 * Theme.u;
+    width: (Theme.deck ? 272 : 220) * Theme.u;
     height: Theme.touch;
     border-width: Theme.hairline;
     border-color: Theme.line;
@@ -39,13 +39,18 @@ component RouteSwitch inherits Rectangle {
 
 component ConvItem inherits Rectangle {
     in property <ConvRow> item;
-    height: 64 * Theme.u;
+    // After the conversation is opened; the Deck closes its CHATS list.
+    callback chosen();
+    height: (Theme.deck ? 84 : 64) * Theme.u;
     background: item.id == Chat.current-id ? Theme.panel : (ta.has-hover ? Theme.panel.with-alpha(0.5) : transparent);
     border-radius: Theme.radius;
 
     ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Chat.select(item.id); }
+        clicked => {
+            Chat.select(item.id);
+            root.chosen();
+        }
     }
     HorizontalLayout {
         padding-left: 14 * Theme.u;
@@ -127,8 +132,69 @@ component MsgItem inherits Rectangle {
     Hairline { y: root.height - 1px; }
 }
 
+// Deck: one label line (who or the route, then the time) over the text.
+component DeckMsgItem inherits Rectangle {
+    in property <ChatMsg> item;
+    height: col.preferred-height;
+
+    col := VerticalLayout {
+        padding-top: 18 * Theme.u;
+        padding-bottom: 26 * Theme.u;
+        spacing: 10 * Theme.u;
+
+        HorizontalLayout {
+            alignment: start;
+            Label {
+                text: item.role == "user" ? "YOU"
+                    : item.route != "" ? item.route
+                    : item.role == "notice" ? "NOTICE" : "ASSISTANT";
+                // The route stays on every reply, so a CLOUD answer is always marked.
+                color: item.role == "user" || item.route == "" ? Theme.muted
+                    : item.cloud ? Theme.text : Theme.accent-text;
+            }
+            if item.when != "": Label { text: " · " + item.when; }
+        }
+        if item.actions != "": Rectangle {
+            height: max(64 * Theme.u, act.preferred-height);
+            border-width: Theme.hairline;
+            border-color: Theme.line;
+            border-radius: Theme.radius;
+            act := HorizontalLayout {
+                padding-left: 18 * Theme.u;
+                padding-right: 4 * Theme.u;
+                padding-top: 4 * Theme.u;
+                padding-bottom: 4 * Theme.u;
+                spacing: 16 * Theme.u;
+                Label {
+                    text: item.actions;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if item.can-undo: VerticalLayout {
+                    alignment: center;
+                    TextButton {
+                        text: "UNDO";
+                        clicked => { Chat.undo(); }
+                    }
+                }
+            }
+        }
+        if item.text != "" || item.pending: Text {
+            text: item.text == "" ? "…" : item.text;
+            font-family: Theme.sans;
+            font-size: Theme.title(22);
+            color: item.role == "notice" ? Theme.muted : Theme.text;
+            wrap: word-wrap;
+        }
+    }
+    Hairline { y: root.height - 1px; }
+}
+
 component ChatInput inherits Rectangle {
-    height: 60 * Theme.u;
+    in property <string> hint: "ASK ABOUT YOUR DAY, OR TYPE A CLOCK COMMAND";
+    height: (Theme.deck ? 64 : 60) * Theme.u;
     background: Theme.panel;
     border-width: Theme.hairline;
     border-color: input.has-focus ? Theme.accent-fill : Theme.line;
@@ -147,6 +213,8 @@ component ChatInput inherits Rectangle {
         }
         Rectangle {
             horizontal-stretch: 1;
+            // The hint must never run under the button.
+            clip: true;
             input := TextInput {
                 width: parent.width;
                 height: parent.height;
@@ -164,8 +232,10 @@ component ChatInput inherits Rectangle {
             Text {
                 visible: input.text == "";
                 x: 0;
+                width: parent.width;
                 height: parent.height;
-                text: "ASK ABOUT YOUR DAY, OR TYPE A CLOCK COMMAND";
+                text: root.hint;
+                overflow: elide;
                 font-family: Theme.mono;
                 font-size: Theme.small(16);
                 color: Theme.muted;
@@ -203,7 +273,136 @@ component PanelFact inherits Rectangle {
 export component AssistantScreen inherits Rectangle {
     background: Theme.bg;
 
-    HorizontalLayout {
+    // Deck: the CHATS list is open over the transcript.
+    property <bool> chats-open: false;
+
+    // Deck: one column. Privacy lives in Settings → ASSISTANT PRIVACY.
+    if Theme.deck: VerticalLayout {
+        width: root.width;
+        height: root.height;
+        padding-left: Theme.page-pad;
+        padding-right: Theme.page-pad;
+        padding-top: 16 * Theme.u;
+        padding-bottom: 24 * Theme.u;
+        spacing: 0;
+
+        HorizontalLayout {
+            height: Theme.touch;
+            spacing: 12 * Theme.u;
+            TextButton {
+                text: "CHATS";
+                width: 132 * Theme.u;
+                primary: root.chats-open;
+                clicked => { root.chats-open = !root.chats-open; }
+            }
+            TextButton {
+                text: "+";
+                width: 64 * Theme.u;
+                clicked => {
+                    Chat.new-conversation();
+                    root.chats-open = false;
+                }
+            }
+            // With the layout spacing, 28u from the + button to the title, as in the concept.
+            Rectangle { width: 4 * Theme.u; }
+            Text {
+                text: Chat.current-title;
+                font-family: Theme.sans;
+                font-size: Theme.title(22);
+                color: Theme.text;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            RouteSwitch { }
+        }
+        Rectangle { height: 16 * Theme.u; }
+        Hairline { }
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 0;
+
+            dtf := Flickable {
+                width: parent.width;
+                height: parent.height;
+                // Keep the newest message in view as replies stream in.
+                changed content-height => {
+                    self.content-y = min(0px, self.height - self.content-height);
+                }
+                VerticalLayout {
+                    width: dtf.width;
+                    alignment: start;
+                    for m in Chat.messages: DeckMsgItem { item: m; }
+                    if Chat.messages.length == 0: VerticalLayout {
+                        padding-top: 32 * Theme.u;
+                        spacing: 14 * Theme.u;
+                        Text {
+                            text: "Ask about your day, the weather, or set timers, alarms and reminders.";
+                            font-family: Theme.sans;
+                            font-size: Theme.title(22);
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+                        Label {
+                            text: Chat.cloud
+                                ? "THIS CONVERSATION IS SET TO CLOUD · MESSAGES WILL LEAVE THIS DEVICE"
+                                : "LOCAL · ANSWERED ON THIS DEVICE · CLOCK COMMANDS NEED NO AI";
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            // CHATS: the conversation list, full width over the transcript.
+            if root.chats-open: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: Theme.bg;
+                // Swallow clicks so they don't reach the transcript underneath.
+                TouchArea { }
+                VerticalLayout {
+                    padding-top: 12 * Theme.u;
+                    spacing: 12 * Theme.u;
+                    HorizontalLayout {
+                        height: Theme.touch;
+                        Label { text: "CHATS"; color: Theme.text; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        TextButton {
+                            text: "×";
+                            width: 64 * Theme.u;
+                            clicked => { root.chats-open = false; }
+                        }
+                    }
+                    Hairline { }
+                    dcl := Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            width: dcl.width;
+                            alignment: start;
+                            spacing: 2 * Theme.u;
+                            for c in Chat.conversations: ConvItem {
+                                item: c;
+                                chosen => { root.chats-open = false; }
+                            }
+                            if Chat.conversations.length == 0: Label {
+                                text: "NONE YET";
+                                height: Theme.touch;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 16 * Theme.u; }
+        ChatInput { hint: "ASK, OR TYPE A CLOCK COMMAND"; }
+    }
+
+    if !Theme.deck: HorizontalLayout {
+        width: root.width;
+        height: root.height;
         // Conversations
         VerticalLayout {
             width: 380 * Theme.u;

@@ -1,12 +1,13 @@
 # Fedora AI Smart Clock — Development Guide
 
-A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **Rust + Slint**. It has timers, alarms, reminders, a five-story Google News RSS column with an offline cache, weather, a day timeline, Google Calendar/Tasks integration, and a multi-provider AI assistant.
+A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **Rust + Slint**. It has timers, alarms, reminders, weather, a day timeline, Google Calendar/Tasks integration, and a multi-provider AI assistant.
 
 | Reference | Link |
 |---|---|
 | Design canvas (all screens, dark + light, clickable) | https://claude.ai/artifact/LBAE37B37bFNrFxicYzqxG |
 | Design handoff doc (decisions, tokens, behavior) | https://claude.ai/artifact/1D8z1npXjRiowFfg6vKsbt |
-| Clock faces handoff (five faces, picker, dashboard and idle sizes) | [docs/HANDOFF_Faces.md](docs/HANDOFF_Faces.md) |
+| Design handoff in the repo (decisions, screens, tokens) | [docs/HANDOFF_Faces.md](docs/HANDOFF_Faces.md) |
+| Clock faces and Steam Deck screens (Tide, Track, Hour First, Spoken; Deck dashboard and Assistant) | [docs/DECK-REDESIGN-AGENT.md](docs/DECK-REDESIGN-AGENT.md) |
 
 > **Setting up a machine?** See [INSTALL.md](INSTALL.md). **Picking up the work?** Start with [HANDOFF.md](HANDOFF.md).
 >
@@ -23,8 +24,8 @@ A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **R
 | Screen | Purpose |
 |---|---|
 | Idle (screensaver) | Huge clock, one info strip, day timeline. No controls. Shown after the idle timeout. |
-| Dashboard | Clock, weather panel (now, next 8 hours, today and tomorrow), day timeline, Timers · Alarms · Reminders · News columns, command bar. Shown on mouse movement. |
-| Assistant | Conversation list, transcript with route labels, LOCAL / CLOUD switch, privacy side panel. |
+| Dashboard | Clock, weather panel (now, next 8 hours, today and tomorrow), day timeline, Timers · Alarms · Reminders · Leaf columns, command bar. Shown on mouse movement. On the Steam Deck: clock and weather on top, one tabbed Timers / Alarms / Reminders panel and a Leaf panel below, no timeline. |
+| Assistant | Conversation list, transcript with route labels, LOCAL / CLOUD switch, privacy side panel. On the Steam Deck: one column with a CHATS list, and the privacy facts in Settings → ASSISTANT PRIVACY. |
 | Settings | 01 AI & Models · 02 Accounts · 03 Appearance · 04 Idle screen · 05 Voice & Mic · 06 Alarm sounds · 07 Startup |
 | Timer takeover | Last 10 seconds of a timer, then TIME'S UP. Overlays everything. |
 | Alarm ringing | Full-screen alarm with SNOOZE / DISMISS, snoozed and dismissed states. Overlays everything. |
@@ -45,7 +46,6 @@ Top-level tabs: **DASHBOARD · ASSISTANT · SETTINGS** (there is no Alarms tab; 
 | Second time zone | None |
 | Timers / alarms / reminders | Added and removed directly on the dashboard |
 | Timer finish | Last 10 s take over the whole screen |
-| News | Three Google News RSS stories; refresh every 15 minutes, preserve the last successful fetch in SQLite, open stories in the browser |
 | Reminders ↔ Google | Untimed reminders sync with **Google Tasks**; timed reminders stay local (Tasks API has no time of day) |
 | Google sign-in | GNOME Online Accounts for Calendar; in-app OAuth for Tasks |
 | AI settings | Inside Settings → AI & Models; no separate tab |
@@ -140,22 +140,19 @@ SmartClock/
 │   ├── ai/                     # provider trait + adapters (Phase 3)
 │   ├── voice/                  # cpal capture, whisper-rs, Piper bridge (Phase 4)
 │   ├── google/                 # GOA, OAuth, Calendar and Tasks (Phase 5)
-│   ├── news/                   # Google News RSS parsing and safe story links
 │   └── app/                    # the Slint application (binary: smart-clock)
 │       ├── build.rs
 │       ├── src/main.rs
-│       ├── src/news_task.rs    # async RSS refresh and UI-thread cache updates
 │       ├── src/inhibit.rs      # GNOME idle inhibit
 │       └── ui/
 │           ├── app.slint       # AppWindow, header tabs, screen switching
 │           ├── theme.slint     # global Theme (tokens)
 │           ├── idle.slint
 │           ├── dashboard.slint
-│           ├── widgets/news-column.slint
 │           ├── assistant.slint
 │           ├── settings.slint
 │           ├── takeover.slint  # timer + alarm overlays
-│           ├── widgets/        # Label, DayTimeline, Segmented, Toggle…
+│           ├── widgets/        # Label, DayTimeline, Segmented, Toggle, ClockFace, StrokeDigit…
 │           └── fonts/          # JetBrains Mono, Inter Tight (.ttf + OFL)
 ├── data/
 │   ├── smart-clock.desktop
@@ -219,7 +216,7 @@ These values match the handoff doc exactly. Text colors meet 4.5:1 contrast on t
 | `accent-text` | `#C6F36B` | `#3A520C` | Accent-colored text/icons |
 | `on-accent` | `#0E0E0C` | `#1A1A17` | Text on accent fills |
 
-Type: JetBrains Mono for numerals and labels, Inter Tight for body text. Clock sizes are 480 px (idle), 320 px (dashboard), 400 px (alarm), and 560 px (timer countdown), all weight 300 at 1920×1080. UI dimensions scale with `Theme.u`, calculated from the smaller of the window's width and height ratios to 1920×1080; 1 px hairlines remain crisp. Labels are 13 px uppercase mono with 1.5 px letter spacing (≈0.12em; Slint's `letter-spacing` takes a length). Write label text in uppercase in the source. Shape: 4 px radius, 1 px hairlines, 48 px page padding, 44 px minimum touch target.
+Type: JetBrains Mono for numerals and labels, Inter Tight for body text. The clock faces are drawn in a design box scaled to fit their area (1216×480 on the idle screen, 720×300 on the dashboard; see [docs/DECK-REDESIGN-AGENT.md](docs/DECK-REDESIGN-AGENT.md) §2.4). The alarm time is 400 px and the timer countdown 560 px, weight 300 at 1920×1080. UI dimensions scale with `Theme.u`, calculated from the smaller of the window's width and height ratios to 1920×1080; 1 px hairlines remain crisp. Labels are 13 px uppercase mono with 1.5 px letter spacing (≈0.12em; Slint's `letter-spacing` takes a length). Write label text in uppercase in the source. Shape: 4 px radius, 1 px hairlines, 48 px page padding, 44 px minimum touch target.
 
 > **Fonts:** JetBrains Mono ships as static weights (Light/Regular/Medium/Bold). Inter Tight is the Google Fonts **variable** font (`InterTight.ttf`), covering all weights in one file.
 
@@ -401,7 +398,7 @@ Lessons from testing with `llama3.2:3b` (see the ignored live tests in `ai` and 
 
 ### 10.3 Routing and privacy
 
-The assistant is there for the clock's job: time, alarms, timers, reminders, today's schedule and weather. It is not a general coding or research assistant, so there is no routing by task type. The News column is fetched independently and is not an assistant task.
+The assistant is there for the clock's job: time, alarms, timers, reminders, today's schedule and weather. It is not a general coding or research assistant, so there is no routing by task type.
 
 | Input | Route |
 |---|---|
@@ -413,7 +410,6 @@ The per-conversation switch is **LOCAL / CLOUD**, and every conversation starts 
 
 - Every cloud message is labelled in the transcript: `CLOUD · SENT OFF DEVICE`.
 - If Ollama is unreachable, the assistant says so and offers to send that one message to the cloud. It never switches by itself.
-The News feed is not sent to either AI provider.
 
 ---
 
@@ -461,7 +457,6 @@ Fedora build dependencies: `alsa-lib-devel`, `clang`, `clang-devel`, and `cmake`
 | Timeline events and birthdays | Calendar (read) | `calendar.readonly` | Yes |
 | Assistant adds/moves events | Calendar (edit) | `calendar.events` | No, needs in-app sign-in |
 | Reminders sync | Tasks | `tasks` | No, needs in-app sign-in |
-| News headlines | Google News RSS | Public feed; no OAuth | Not applicable |
 
 > **Verify current rules.** Google changes OAuth requirements. For a personal app in testing mode, Google may show an "unverified app" screen, and refresh tokens can expire after about 7 days.
 
@@ -502,13 +497,6 @@ Create a Desktop app OAuth client ID in Google Cloud Console under APIs & Servic
 - Sync on startup, every 5 minutes, and right after a local change. Resolve conflicts by `updated` timestamp (last writer wins) and keep `etag` to detect changes.
 - Use one Tasks list, either the default "My Tasks" or a chosen list (a later setting).
 
-### 12.5 News feed
-
-- Fetch the top five stories from Google News RSS at startup and every 15 minutes.
-- Store the last successful result in SQLite and keep showing it when a fetch fails or the clock is offline.
-- Recalculate relative story ages every minute. Story links open in the system browser and must use HTTPS.
-- Calendar events and birthdays remain in the timeline; they are independent of the News column.
-
 ---
 
 ## 13. Background, suspend and startup
@@ -533,7 +521,7 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 - [x] `theme.slint` tokens and fonts; theme toggle saved to settings
 - [x] AppWindow with idle ↔ dashboard switching and a 5-minute idle timeout (section 6)
 - [x] Idle screen: date / time zone / week row, 480 px clock, info strip, day timeline, burn-in drift
-- [x] Clock face picker with Digital, Chronograph, Split-flap, Tape and Dot matrix faces shared by idle and dashboard
+- [x] Clock face picker with Tide (default), Track, Hour First and Spoken faces shared by idle and dashboard (these replaced Digital, Chronograph, Split-flap, Tape and Dot matrix; a saved old face opens on Tide)
 - [x] `--windowed` flag; full screen by default
 - [x] GNOME idle inhibit (section 7)
 
@@ -566,7 +554,6 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 - [x] Calendar through GOA (section 12.2): timeline markers
 - [x] In-app OAuth with PKCE, refresh token in the keyring (section 12.3)
 - [x] Tasks sync for untimed reminders, GOOGLE/LOCAL tags (section 12.4)
-- [x] Google News RSS column, age labels, safe browser links, and offline SQLite cache (section 12.5)
 
 ### Phase 6: Background and packaging
 - [ ] Scheduler as a systemd user service with a D-Bus interface
@@ -583,5 +570,5 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 | Idle ↔ dashboard transition | Cut or fade. Currently a cut; try a 200 ms fade and decide by feel. |
 | 12-hour time picker in Slint | Needed for alarms and reminders; the browser picker in the prototype doesn't exist in Slint. |
 | Cloud model | Used only for conversations switched to CLOUD. Defaults to Claude Opus 5.5; changeable in Settings → AI & Models. |
-| Google connection | GOA for Calendar; in-app OAuth for Tasks. News uses Google News RSS and needs no sign-in. |
+| Google connection | GOA for Calendar; in-app OAuth for Tasks. |
 | Which Tasks list syncs | The default list for now; maybe a picker later. |

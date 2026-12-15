@@ -39,7 +39,7 @@ To remove the application:
 sudo dnf remove smart-clock
 ```
 
-Uninstalling the RPM removes the binary, desktop entry, and icon. Your user data (alarms, timers, reminders, settings, and cached news) in `~/.local/share/smart-clock/` is preserved. To remove user data as well:
+Uninstalling the RPM removes the binary, desktop entry, and icon. Your user data (alarms, timers, reminders, and settings) in `~/.local/share/smart-clock/` is preserved. To remove user data as well:
 
 ```bash
 rm -rf ~/.local/share/smart-clock/

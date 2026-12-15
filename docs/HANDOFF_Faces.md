@@ -1,14 +1,16 @@
 # Fedora AI Smart Clock — Design Handoff
 
-Updated Nov 13, 2026 · Jason
+Updated Nov 13, 2026 · Jason. Faces, News and the Deck screens updated Dec 15, 2026 for the Deck redesign.
 
 | Reference | Link |
 |---|---|
 | Design canvas (every screen, dark + light, clickable) | https://claude.ai/artifact/LBAE37B37bFNrFxicYzqxG |
 | Live handoff doc | https://claude.ai/artifact/1D8z1npXjRiowFfg6vKsbt |
-| Clock faces canvas (4 new faces, dashboard sizes, Settings picker) | https://claude.ai/artifact/5SPJ8dP6i7bit8CiKSNjnw |
+| Clock faces and Steam Deck canvas (Tide, Track, Hour First, Spoken; Deck boards) | https://claude.ai/artifact/5SPJ8dP6i7bit8CiKSNjnw |
 | Build guide | `DEVELOPMENT.md` (setup, code skeleton, data model, phases) |
-| News column guide | `NEWS-UPDATE.md` (replacing the Briefing column with Google News) |
+| Faces and Deck build spec | `docs/DECK-REDESIGN-AGENT.md` (the four faces, News removal, Deck dashboard and Assistant) |
+
+> **News was removed** in the Deck redesign. Column 04 is now the Leaf charging column, and the News screen notes, behavior and technical notes have been taken out of this file.
 
 ## Overview
 
@@ -37,13 +39,14 @@ The app is a Rust + Slint desktop clock for a Fedora 44 laptop. It shows a full-
 | Weather | Expanded panel: now, 8-hour strip, 5-day range bars |
 | Second time zone | Removed |
 | Clock format | 12-hour everywhere (AM/PM) |
-| Clock face | Selectable in Settings → Appearance: **Digital** (default), **Chronograph**, **Split-flap**, **Tape**, **Dot matrix**. One choice applies to the dashboard and the idle screen; alarm and timer overlays always use Digital |
-| Clock sizes (Digital) | Idle 480 px, dashboard 320 px, alarm overlay 400 px, timer countdown 560 px |
+| Clock face | Selectable in Settings → Appearance: **Tide** (default), **Track**, **Hour First**, **Spoken**. One choice applies to the dashboard and the idle screen; alarm and timer overlays keep their own large time. A saved old face (Digital, Chronograph, Split-flap, Tape, Dot matrix) opens on Tide |
+| Clock sizes | Each face is drawn in a design box and scaled to fit: 1216×480 on the idle screen, 720×300 on the dashboard. Alarm overlay 400 px, timer countdown 560 px |
 | Top-level tabs | DASHBOARD · ASSISTANT · SETTINGS (no Alarms tab; alarms are managed on the dashboard) |
 | Timers, alarms, reminders | Added and removed directly on the dashboard |
 | Timer finish | Last 10 seconds take over the whole screen |
 | AI settings | Folded into Settings as "AI & Models"; no separate AI tab |
-| Column 04 | **News** replaces the Briefing entirely: the top 3 Google News stories, fetched by the app itself from Google News' public RSS feed |
+| Column 04 | **Leaf** charging. News (which had replaced the Briefing) was removed in the Deck redesign |
+| Steam Deck (1280×800) | Its own layout: clock and slate weather panel on top, one tabbed panel for Timers / Alarms / Reminders and a Leaf panel below, a single-column Assistant. See `docs/DECK-REDESIGN-AGENT.md` |
 | Briefing | Removed: no briefing column, no PLAY BRIEFING, no "brief me" command, no spoken summary, no Gmail count |
 | Reminders ↔ Google | Untimed reminders sync with Google Tasks; timed reminders stay local |
 | Google sign-in | GNOME Online Accounts first (calendar); in-app OAuth for Tasks and calendar edit. Gmail access is no longer needed |
@@ -55,7 +58,7 @@ Every screen is 1920×1080 and exists in dark and light.
 ### Idle screen (screensaver)
 
 - Date, time zone and week number across the top.
-- The selected clock face. Digital: very large monospace time (480 px), seconds in the accent color, then AM/PM. Other faces fill the same clock area (see the Clock faces canvas).
+- The selected clock face (Tide, Track, Hour First or Spoken), filling the clock area (see the Clock faces canvas).
 - One divided strip: current weather (temp, condition, high/low, rain chance), next alarm or event, and a running timer with a progress bar.
 - A thin 24-hour day timeline at the bottom with a "now" line and markers, plus a "MOVE MOUSE FOR DASHBOARD" hint.
 - No controls. The layout drifts a few pixels each minute against burn-in. Brightness is adjustable from 30% to 100%.
@@ -63,20 +66,15 @@ Every screen is 1920×1080 and exists in dark and light.
 ### Dashboard
 
 - **Header:** app name, tabs, mic status and a LIGHT/DARK toggle.
-- **Clock:** the selected clock face (Digital: 320 px time with seconds and AM/PM), plus date, time zone and week.
+- **Clock:** the selected clock face at its compact size, plus date, time zone and week.
 - **Weather panel:**
   - Current conditions with "feels like".
   - Wind, humidity, rain chance and sunrise/sunset.
   - An 8-hour strip.
   - A 5-day forecast with low-to-high range bars on a shared scale.
 - **Day timeline:** full width. Markers come from alarms that are on, open reminders and timed calendar events.
-- **Four numbered columns:** 01 Timers, 02 Alarms, 03 Reminders, 04 News.
-- **News column:**
-  - The top 3 stories from Google News (US top stories), numbered 1–3.
-  - Each story: headline (Inter Tight, up to 3 lines, then ellipsis), then publisher and age in muted mono caps (e.g. `AP NEWS · 2H AGO`).
-  - Clicking a story opens it in the default browser.
-  - Footer line: `UPDATED 2:15 PM · GOOGLE NEWS`. If the last fetch failed, it shows the cached stories with `OFFLINE · SHOWING 2:15 PM`.
-  - Hairline dividers between stories; no images.
+- **Four numbered columns:** 01 Timers, 02 Alarms, 03 Reminders, 04 Leaf. (The News column was removed.)
+- **On the Steam Deck:** the clock and a slate weather panel on top; below them one tabbed panel for Timers, Alarms and Reminders (each tab shows what's next) and a Leaf panel with an animated battery. No day timeline.
 - **Command bar:** command-line style input at the bottom ("timer 20m", "remind me at 5…") with a hold-to-talk mic button.
 
 ### Assistant
@@ -89,6 +87,7 @@ Every screen is 1920×1080 and exists in dark and light.
 - **Header:** AUTO / LOCAL ONLY / CLOUD routing switch for the conversation.
 - **Right:** routing table, privacy switches, the tools the AI can use, and a link to Settings → AI & Models.
 - **Bottom:** command bar with hold-to-talk. While listening, a level meter shows "Whisper · local · release to send".
+- **On the Steam Deck:** one column. CHATS opens the conversation list over the transcript, and the privacy facts move to an ASSISTANT PRIVACY panel at the end of Settings.
 
 ### Settings
 
@@ -104,7 +103,7 @@ Each section has its own board on the canvas.
    - Access checklist: Calendar read (required), Calendar edit, Tasks. The last two need in-app sign-in.
 3. **Appearance:**
    - Theme (dark/light) and clock format (12-hour/24-hour).
-   - **Clock face:** a row of five cards with live thumbnails (Digital, Chronograph, Split-flap, Tape, Dot matrix). The selected card has an accent border. Applies to the dashboard and the idle screen.
+   - **Clock face:** four cards with live previews (Tide, Track, Hour First, Spoken), in one row on the desktop and 2×2 on the Deck. The selected card has an accent border. Applies to the dashboard and the idle screen.
    - Seconds: show/hide (suggested; hiding stops the per-second redraw on the idle screen).
 4. **Idle screen:** idle timeout, burn-in protection, keep the screen awake.
 5. **Voice & Mic:**
@@ -190,12 +189,6 @@ The app has four full-screen states. Timer takeover and a ringing alarm sit on t
 - Add with a time and a label; each has an on/off switch and remove.
 - The list is sorted by time, and the header counts how many are on.
 
-**News**
-
-- Fetched on start, then every 15 minutes while the app runs, and again on resume from sleep.
-- The last good result is cached in SQLite, so the column is never empty when offline.
-- Stories are shown in feed order; the feed's title suffix (" - Publisher") is stripped and the publisher is shown on its own line.
-
 **Reminders**
 
 - Add with text and an optional time.
@@ -229,15 +222,13 @@ Run full screen on the laptop display and watch only the app's own window for mo
 | Text-to-speech | Piper, run as a separate process (now `OHF-Voice/piper1-gpl`, GPL-3.0) |
 | Audio I/O | CPAL, which reaches PipeWire through ALSA |
 | Weather | Open-Meteo (no API key) |
-| News | The app fetches `https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en` with `reqwest` and parses it with the `rss` crate; takes the first 3 items (title, `<source>`, `link`, `pubDate`). RSS is used instead of scraping the HTML page, which changes without notice. Google marks the feed for personal, non-commercial use, which fits this app |
-| Opening links | `xdg-open` (or the `open` crate) on the item link, which goes through a news.google.com redirect |
 | Packaging | RPM first; Flatpak later (the sandbox complicates mic, keyring and autostart) |
 | Theme in Slint | One `global Theme` with dark/light values per token (see Design tokens) |
-| Clock faces in Slint | `export enum ClockFace { digital, chronograph, split-flap, tape, dot-matrix }`, saved in settings. Each face is its own component taking the same inputs (hour, minute, second, AM/PM, a size) and is chosen with `if` branches in both the idle screen and the dashboard. Chronograph uses `Path` for ticks and hands; Split-flap animates on digit change; Tape slides a minute scale under a fixed needle; Dot matrix draws a 5×7 grid of rectangles per digit. No images needed |
+| Clock faces in Slint | One `ClockFace` component in `widgets/clock-faces.slint` takes the face id (`tide`, `track`, `hour-first`, `spoken`, saved as `clock_face`), the time parts, the spoken words and a `compact` flag, and is used by the idle screen, the dashboard and the Settings picker. Large digits are drawn with `Path` strokes (`widgets/stroke-digit.slint`); Spoken's words come from `clock_core::spoken`. No images needed |
 
 ## Google integration
 
-The app can reach Google services once you authorize it. Start with GNOME Online Accounts for the calendar, and add in-app OAuth for Tasks and calendar editing. Google News needs no sign-in (see Technical notes).
+The app can reach Google services once you authorize it. Start with GNOME Online Accounts for the calendar, and add in-app OAuth for Tasks and calendar editing.
 
 | | GNOME Online Accounts | In-app OAuth ("Sign in from the clock") |
 |---|---|---|
@@ -260,10 +251,12 @@ The app can reach Google services once you authorize it. Start with GNOME Online
 - [x] Design the ringing-alarm screen
 - [x] Decide briefing playback (superseded: Briefing replaced by News)
 - [x] Replace the Briefing column with News (top 3 Google News stories)
-- [ ] Update the design canvas: News column on the dashboard (dark + light), and the dismissed-alarm screen without PLAY BRIEFING
-- [x] Clock faces: four new faces plus Digital, chosen in Settings → Appearance
+- [x] Replace News with the Leaf column (News removed in the Deck redesign)
+- [ ] Update the design canvas: the dismissed-alarm screen without PLAY BRIEFING
+- [x] Clock faces: Tide, Track, Hour First and Spoken replace all the old faces, chosen in Settings → Appearance
 - [ ] Draw the clock faces in the light theme
 - [ ] Update the main design canvas's Settings → Appearance board with the Clock face picker
+- [ ] Check the new faces and the Deck screens on the Steam Deck itself (`docs/DECK-REDESIGN-AGENT.md` §7)
 - [ ] Design a 12-hour time picker for Slint to replace the browser's built-in picker
 - [ ] Decide the transition between idle and dashboard (cut or fade)
 - [ ] Choose the default local model and first cloud provider for routing (prototype assumes `llama3.1:8b` on Ollama, OpenRouter for coding/research)

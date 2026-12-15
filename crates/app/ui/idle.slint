@@ -1,23 +1,16 @@
 import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
-import { ClockDisplay } from "widgets/clock-faces.slint";
+import { ClockFace } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
 import { Dash, Leaf } from "state.slint";
 
 // Screensaver: huge clock, one info strip, day timeline. No controls.
 export component IdleScreen inherits Rectangle {
-    in property <string> time-hm;
-    in property <string> time-ss;
     in property <string> ampm;
     in property <string> clock-face;
-    in property <string> hour-label;
-    in property <string> minute-label;
-    in property <string> hour-tens;
-    in property <string> hour-ones;
-    in property <string> minute-tens;
-    in property <string> minute-ones;
-    in property <string> previous-minute;
-    in property <string> next-minute;
+    in property <string> spoken-hour;
+    in property <string> spoken-minute;
+    in property <string> spoken-second;
     in property <int> hour;
     in property <int> minute;
     in property <int> second;
@@ -33,9 +26,6 @@ export component IdleScreen inherits Rectangle {
     in property <float> dim-level: 0.65;
 
     background: Theme.bg;
-
-    property <length> idle-clock-size:
-        min(Theme.clock-idle, (root.width - 2 * Theme.page-pad) / 3.5);
 
     Rectangle {
         x: drift-x;
@@ -55,31 +45,26 @@ export component IdleScreen inherits Rectangle {
                 Label { text: root.week-label; vertical-alignment: center; }
             }
 
-            Rectangle { vertical-stretch: 1; }
-
-            HorizontalLayout {
-                alignment: center;
-                ClockDisplay {
+            // As wide as the page inside its padding, 1216:480, and no taller than the space
+            // between the top row and the Leaf strip. ClockFace centers itself in this box.
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 0;
+                ClockFace {
+                    width: parent.width;
+                    height: min(parent.height, parent.width * 480 / 1216);
+                    y: (parent.height - self.height) / 2;
                     face: root.clock-face;
-                    time-hm: root.time-hm;
-                    time-ss: root.time-ss;
-                    ampm: root.ampm;
-                    hour-label: root.hour-label;
-                    minute-label: root.minute-label;
-                    hour-tens: root.hour-tens;
-                    hour-ones: root.hour-ones;
-                    minute-tens: root.minute-tens;
-                    minute-ones: root.minute-ones;
-                    previous-minute: root.previous-minute;
-                    next-minute: root.next-minute;
+                    compact: false;
                     hour: root.hour;
                     minute: root.minute;
                     second: root.second;
-                    size: root.idle-clock-size;
+                    ampm: root.ampm;
+                    spoken-hour: root.spoken-hour;
+                    spoken-minute: root.spoken-minute;
+                    spoken-second: root.spoken-second;
                 }
             }
-
-            Rectangle { vertical-stretch: 1; }
 
             // Leaf strip (always shown: active charge bar/readout, or status when idle/off/offline)
             VerticalLayout {

@@ -213,6 +213,8 @@ pub struct View {
     pub temp: String,
     pub condition: String,
     pub details: String,
+    /// Feels and wind only, for the Deck panel.
+    pub details_short: String,
     pub hilo: String,
     pub hours: Vec<HourCell>,
     pub days: Vec<DayCell>,
@@ -299,6 +301,7 @@ pub fn build_view(f: &Forecast, wind_unit: &str) -> View {
             wind_unit.to_uppercase()
         ));
     }
+    let details_short = details.join(" · ");
     if let Some(h) = c.relative_humidity_2m {
         details.push(format!("HUM {}%", h.round() as i64));
     }
@@ -306,6 +309,7 @@ pub fn build_view(f: &Forecast, wind_unit: &str) -> View {
     View {
         temp: deg(c.temperature_2m),
         condition: condition(c.weather_code).into(),
+        details_short,
         details: details.join(" · "),
         hilo: format!(
             "H {}  L {}",
@@ -491,6 +495,7 @@ impl WeatherController {
         w.set_temp(v.temp.into());
         w.set_condition(v.condition.into());
         w.set_details(v.details.into());
+        w.set_details_short(v.details_short.into());
         w.set_hilo(v.hilo.into());
         self.hours.set_vec(v.hours);
         self.days.set_vec(v.days);
@@ -504,6 +509,8 @@ impl WeatherController {
             .map(|t| t.with_timezone(&Local).format("%-I:%M %p").to_string())
             .unwrap_or_default();
         w.set_updated(format!("UPDATED {updated}").into());
+        w.set_updated_time(updated.into());
+        w.set_offline(false);
     }
 
     /// Plain-text forecast for the assistant (from the cached forecast).
@@ -579,6 +586,7 @@ impl WeatherController {
                             let w = ui.global::<Weather>();
                             if w.get_has_data() {
                                 w.set_updated(format!("{} · OFFLINE", w.get_updated()).into());
+                                w.set_offline(true);
                             } else {
                                 w.set_message("WEATHER UNAVAILABLE · RETRYING".into());
                             }
@@ -689,6 +697,7 @@ mod tests {
         assert_eq!(v.temp, "72°");
         assert_eq!(v.condition, "PARTLY CLOUDY");
         assert_eq!(v.details, "FEELS 70° · WIND 8 MPH · HUM 40%");
+        assert_eq!(v.details_short, "FEELS 70° · WIND 8 MPH");
         assert_eq!(v.hilo, "H 78°  L 61°");
         // Starts after the current hour (14:15 → 3 PM).
         assert_eq!(v.hours.len(), 2);

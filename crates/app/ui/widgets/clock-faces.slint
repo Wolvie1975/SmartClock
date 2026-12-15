@@ -1,709 +1,497 @@
+// Clock faces: Tide, Track, Hour First, Spoken (docs/DECK-REDESIGN-AGENT.md §2).
+//
+// Every size inside a face is a multiple of `k`, one design unit, so a face draws the same
+// at any size: screensaver, dashboard and the Settings previews. Don't use Theme.u or
+// Theme.label in here.
 import { Theme } from "../theme.slint";
+import { StrokeDigit } from "stroke-digit.slint";
 
-// ---------------------------------------------------------------------------
-// Dot matrix
-// ---------------------------------------------------------------------------
+// Text placed by design units. `top` is the top of a box as tall as the font size, so the
+// glyphs are centered on top + size / 2. `anchor` is the left edge, right edge or center.
+component FaceText inherits Text {
+    in property <length> k;
+    in property <float> size;
+    in property <float> top;
+    in property <float> anchor;
+    in property <int> align;          // 0 left, 1 right, 2 center
 
-// One 5x7 glyph. Each row is a 5-bit mask, most significant bit = left column.
-component DotGlyph inherits Rectangle {
-    in property <string> glyph;
-    in property <length> dot;
-    in property <length> gap;
-    in property <color> on;
-    in property <color> off;
-
-    property <[int]> rows:
-          root.glyph == "0" ? [14, 17, 17, 17, 17, 17, 14]
-        : root.glyph == "1" ? [4, 12, 4, 4, 4, 4, 14]
-        : root.glyph == "2" ? [14, 17, 1, 2, 4, 8, 31]
-        : root.glyph == "3" ? [31, 2, 4, 2, 1, 17, 14]
-        : root.glyph == "4" ? [2, 6, 10, 18, 31, 2, 2]
-        : root.glyph == "5" ? [31, 16, 30, 1, 1, 17, 14]
-        : root.glyph == "6" ? [6, 8, 16, 30, 17, 17, 14]
-        : root.glyph == "7" ? [31, 1, 2, 4, 8, 8, 8]
-        : root.glyph == "8" ? [14, 17, 17, 14, 17, 17, 14]
-        : root.glyph == "9" ? [14, 17, 17, 15, 1, 2, 12]
-        : root.glyph == "A" ? [14, 17, 17, 31, 17, 17, 17]
-        : root.glyph == "P" ? [30, 17, 17, 30, 16, 16, 16]
-        : root.glyph == "M" ? [17, 27, 21, 21, 17, 17, 17]
-        : [0, 0, 0, 0, 0, 0, 0];                            // blank
-
-    width: root.dot * 5 + root.gap * 4;
-    height: root.dot * 7 + root.gap * 6;
-
-    for i in 35: Rectangle {
-        property <int> grow: Math.floor(i / 5);
-        property <int> gcol: Math.mod(i, 5);
-        x: self.gcol * (root.dot + root.gap);
-        y: self.grow * (root.dot + root.gap);
-        width: root.dot;
-        height: root.dot;
-        border-radius: root.dot / 2;
-        background: Math.mod(Math.floor(root.rows[self.grow] / Math.pow(2, 4 - self.gcol)), 2) == 1
-            ? root.on : root.off;
-    }
+    font-family: Theme.mono;
+    font-size: root.size * root.k;
+    width: 1216 * root.k;
+    height: 2 * root.size * root.k;
+    x: root.align == 0 ? root.anchor * root.k
+        : root.align == 1 ? root.anchor * root.k - root.width
+        : root.anchor * root.k - root.width / 2;
+    y: (root.top + root.size / 2) * root.k - root.height / 2;
+    vertical-alignment: center;
+    horizontal-alignment: root.align == 0 ? left : root.align == 1 ? right : center;
+    wrap: no-wrap;
 }
 
-// Concept: four large glyphs (lit = text, unlit = hairline), a two-dot colon,
-// then a small column with AM/PM (muted) over the seconds (accent).
-// Laid out on a 1438 x 310 concept grid, scaled to fit.
-component DotMatrixFace inherits Rectangle {
-    in property <string> hour-tens;
-    in property <string> hour-ones;
-    in property <string> minute-tens;
-    in property <string> minute-ones;
-    in property <string> ampm;
-    in property <int> second;
-
-    property <float> k: min(root.width / 1438px, root.height / 310px);
-    property <length> big-dot: 30px * root.k;
-    property <length> big-gap: 16px * root.k;
-    property <length> small-dot: 12px * root.k;
-    property <length> small-gap: 7px * root.k;
-    // Readability: dots are a little smaller with wider gaps than the first
-    // concept (30/16 instead of 34/12), and unlit dots are faint enough that
-    // the lit shape reads first, especially in the light theme.
-    property <color> off-big: Theme.line.transparentize(Theme.dark ? 50% : 65%);
-    property <color> off-small: Theme.line.transparentize(Theme.dark ? 60% : 75%);
-
-    HorizontalLayout {
-        alignment: center;
-        spacing: 54px * root.k;
-
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 54px * root.k;
-                // No leading zero for 1-9 o'clock.
-                DotGlyph { glyph: root.hour-tens == "0" ? " " : root.hour-tens; dot: root.big-dot; gap: root.big-gap; on: Theme.text; off: root.off-big; }
-                DotGlyph { glyph: root.hour-ones; dot: root.big-dot; gap: root.big-gap; on: Theme.text; off: root.off-big; }
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 58px * root.k;
-                    for i in 2: Rectangle {
-                        width: root.big-dot;
-                        height: root.big-dot;
-                        border-radius: root.big-dot / 2;
-                        background: Theme.muted;
-                    }
-                }
-                DotGlyph { glyph: root.minute-tens; dot: root.big-dot; gap: root.big-gap; on: Theme.text; off: root.off-big; }
-                DotGlyph { glyph: root.minute-ones; dot: root.big-dot; gap: root.big-gap; on: Theme.text; off: root.off-big; }
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            padding-left: 54px * root.k;
-            VerticalLayout {
-                alignment: space-between;
-                height: 310px * root.k;
-                HorizontalLayout {
-                    spacing: 28px * root.k;
-                    DotGlyph { glyph: root.ampm == "PM" ? "P" : "A"; dot: root.small-dot; gap: root.small-gap; on: Theme.muted; off: root.off-small; }
-                    DotGlyph { glyph: "M"; dot: root.small-dot; gap: root.small-gap; on: Theme.muted; off: root.off-small; }
-                }
-                HorizontalLayout {
-                    spacing: 28px * root.k;
-                    DotGlyph { glyph: "" + Math.floor(root.second / 10); dot: root.small-dot; gap: root.small-gap; on: Theme.dark ? Theme.accent-fill : Theme.accent-text; off: root.off-small; }
-                    DotGlyph { glyph: "" + Math.mod(root.second, 10); dot: root.small-dot; gap: root.small-gap; on: Theme.dark ? Theme.accent-fill : Theme.accent-text; off: root.off-small; }
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Chronograph
-// ---------------------------------------------------------------------------
-
-// Analog dial drawn on a 680 x 680 viewbox: 60 ticks (12 bold), inset
-// 12/3/6/9, hour + minute hands, accent seconds hand with a short tail.
-component ChronoDial inherits Rectangle {
+// HH:MM in stroke digits, centered in its box. A one-digit hour has no leading zero or
+// blank. Digit cells have a fixed width, so the time doesn't shift when a digit changes.
+component HourMinute inherits Rectangle {
     in property <int> hour;
     in property <int> minute;
-    in property <int> second;
+    in property <length> dw;          // digit width
+    in property <length> sw;          // stroke
+    in property <color> ink;
+    in property <color> colon;
 
-    property <float> q: root.width / 680px;   // viewbox unit -> px
-    property <angle> hour-a: (Math.mod(root.hour, 12) + root.minute / 60) * 30deg;
-    property <angle> minute-a: (root.minute + root.second / 60) * 6deg;
-    property <angle> second-a: root.second * 6deg;
+    property <length> gap: 0.62 * root.sw;
+    property <length> pair: 2 * root.dw + root.gap;
+    property <length> hour-w: root.hour >= 10 ? root.pair : root.dw;
+    property <length> x0: (root.width - (root.hour-w + 3 * root.sw + root.pair)) / 2;
+    property <length> mx: root.x0 + root.hour-w + 3 * root.sw;
 
-    height: root.width;
-
-    // Rim
-    Rectangle {
-        x: 4px * root.q;
-        y: 4px * root.q;
-        width: 672px * root.q;
-        height: 672px * root.q;
-        border-radius: self.width / 2;
-        border-width: Theme.hairline;
-        border-color: Theme.line;
-    }
-    // Minute ticks
-    Path {
-        width: root.width;
+    if root.hour >= 10: StrokeDigit {
+        x: root.x0;
+        y: 0;
+        width: root.dw;
         height: root.height;
-        viewbox-width: 680;
-        viewbox-height: 680;
-        stroke: Theme.muted;
-        stroke-width: max(1px, 1px * root.q);
-        commands: "M 374.3 13.8 L 373.2 23.7 M 408.2 19.2 L 406.1 28.9 M 441.4 28.1 L 438.3 37.6 M 473.4 40.4 L 469.3 49.5 M 532.8 74.6 L 526.9 82.7 M 559.5 96.2 L 552.8 103.7 M 583.8 120.5 L 576.3 127.2 M 605.4 147.2 L 597.3 153.1 M 639.6 206.6 L 630.5 210.7 M 651.9 238.6 L 642.4 241.7 M 660.8 271.8 L 651.1 273.9 M 666.2 305.7 L 656.3 306.8 M 666.2 374.3 L 656.3 373.2 M 660.8 408.2 L 651.1 406.1 M 651.9 441.4 L 642.4 438.3 M 639.6 473.4 L 630.5 469.3 M 605.4 532.8 L 597.3 526.9 M 583.8 559.5 L 576.3 552.8 M 559.5 583.8 L 552.8 576.3 M 532.8 605.4 L 526.9 597.3 M 473.4 639.6 L 469.3 630.5 M 441.4 651.9 L 438.3 642.4 M 408.2 660.8 L 406.1 651.1 M 374.3 666.2 L 373.2 656.3 M 305.7 666.2 L 306.8 656.3 M 271.8 660.8 L 273.9 651.1 M 238.6 651.9 L 241.7 642.4 M 206.6 639.6 L 210.7 630.5 M 147.2 605.4 L 153.1 597.3 M 120.5 583.8 L 127.2 576.3 M 96.2 559.5 L 103.7 552.8 M 74.6 532.8 L 82.7 526.9 M 40.4 473.4 L 49.5 469.3 M 28.1 441.4 L 37.6 438.3 M 19.2 408.2 L 28.9 406.1 M 13.8 374.3 L 23.7 373.2 M 13.8 305.7 L 23.7 306.8 M 19.2 271.8 L 28.9 273.9 M 28.1 238.6 L 37.6 241.7 M 40.4 206.6 L 49.5 210.7 M 74.6 147.2 L 82.7 153.1 M 96.2 120.5 L 103.7 127.2 M 120.5 96.2 L 127.2 103.7 M 147.2 74.6 L 153.1 82.7 M 206.6 40.4 L 210.7 49.5 M 238.6 28.1 L 241.7 37.6 M 271.8 19.2 L 273.9 28.9 M 305.7 13.8 L 306.8 23.7";
+        digit: Math.floor(root.hour / 10);
+        weight: root.sw;
+        ink: root.ink;
     }
-    // Hour ticks
-    Path {
-        width: root.width;
+    StrokeDigit {
+        x: root.x0 + root.hour-w - root.dw;
+        y: 0;
+        width: root.dw;
         height: root.height;
-        viewbox-width: 680;
-        viewbox-height: 680;
-        stroke: Theme.text;
-        stroke-width: max(1px, 2px * root.q);
-        commands: "M 340.0 12.0 L 340.0 46.0 M 504.0 55.9 L 487.0 85.4 M 624.1 176.0 L 594.6 193.0 M 668.0 340.0 L 634.0 340.0 M 624.1 504.0 L 594.6 487.0 M 504.0 624.1 L 487.0 594.6 M 340.0 668.0 L 340.0 634.0 M 176.0 624.1 L 193.0 594.6 M 55.9 504.0 L 85.4 487.0 M 12.0 340.0 L 46.0 340.0 M 55.9 176.0 L 85.4 193.0 M 176.0 55.9 L 193.0 85.4";
+        digit: Math.mod(root.hour, 10);
+        weight: root.sw;
+        ink: root.ink;
     }
-    // Numerals, centered 256 units from the middle
-    for n in 4: Text {
-        property <length> cx: (n == 1 ? 596px : n == 3 ? 84px : 340px) * root.q;
-        property <length> cy: (n == 0 ? 84px : n == 2 ? 596px : 340px) * root.q;
-        x: self.cx - 50px * root.q;
-        y: self.cy - 25px * root.q;
-        width: 100px * root.q;
-        height: 50px * root.q;
-        text: n == 0 ? "12" : n == 1 ? "3" : n == 2 ? "6" : "9";
-        font-family: Theme.mono;
-        font-size: 30px * root.q;
-        font-weight: 300;
-        color: Theme.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    for f in [0.32, 0.68]: Rectangle {
+        x: root.x0 + root.hour-w + root.sw;
+        y: f * root.height - root.sw / 2;
+        width: root.sw;
+        height: root.sw;
+        background: root.colon;
     }
-    // Hour hand
-    Path {
-        width: root.width;
+    StrokeDigit {
+        x: root.mx;
+        y: 0;
+        width: root.dw;
         height: root.height;
-        viewbox-width: 680;
-        viewbox-height: 680;
-        stroke: Theme.text;
-        stroke-width: max(2px, 8px * root.q);
-        stroke-line-cap: round;
-        MoveTo { x: 340; y: 340; }
-        LineTo { x: 340 + 168 * Math.sin(root.hour-a); y: 340 - 168 * Math.cos(root.hour-a); }
+        digit: Math.floor(root.minute / 10);
+        weight: root.sw;
+        ink: root.ink;
     }
-    // Minute hand
-    Path {
-        width: root.width;
+    StrokeDigit {
+        x: root.mx + root.dw + root.gap;
+        y: 0;
+        width: root.dw;
         height: root.height;
-        viewbox-width: 680;
-        viewbox-height: 680;
-        stroke: Theme.text;
-        stroke-width: max(1.5px, 5px * root.q);
-        stroke-line-cap: round;
-        MoveTo { x: 340; y: 340; }
-        LineTo { x: 340 + 262 * Math.sin(root.minute-a); y: 340 - 262 * Math.cos(root.minute-a); }
-    }
-    // Seconds hand (with tail)
-    Path {
-        width: root.width;
-        height: root.height;
-        viewbox-width: 680;
-        viewbox-height: 680;
-        stroke: Theme.dark ? Theme.accent-fill : Theme.accent-text;
-        stroke-width: max(1px, 2px * root.q);
-        stroke-line-cap: round;
-        MoveTo { x: 340 - 47 * Math.sin(root.second-a); y: 340 + 47 * Math.cos(root.second-a); }
-        LineTo { x: 340 + 289 * Math.sin(root.second-a); y: 340 - 289 * Math.cos(root.second-a); }
-    }
-    // Center cap
-    Rectangle {
-        x: (340px - 9px) * root.q;
-        y: (340px - 9px) * root.q;
-        width: 18px * root.q;
-        height: 18px * root.q;
-        border-radius: self.width / 2;
-        background: Theme.accent-fill;
+        digit: Math.mod(root.minute, 10);
+        weight: root.sw;
+        ink: root.ink;
     }
 }
 
-// Full (screensaver): dial | rule | LOCAL TIME + big digits + :ss AM.
-// Compact (dashboard, thumbnails): dial beside big digits, no rule/label.
-component ChronographFace inherits Rectangle {
+// ---------------------------------------------------------------------------
+// Tide: the panel fills left to right as the hour passes
+// ---------------------------------------------------------------------------
+
+component TideFace inherits Rectangle {
     in property <bool> compact;
-    in property <string> time-hm;
-    in property <string> time-ss;
-    in property <string> ampm;
+    in property <length> k;
     in property <int> hour;
     in property <int> minute;
     in property <int> second;
+    in property <string> ampm;
 
-    // Concept group sizes: full 1536 x 680, compact 790 x 300.
-    property <length> gw: root.compact ? 790px : 1536px;
-    property <length> gh: root.compact ? 300px : 680px;
-    property <float> k: min(root.width / root.gw, root.height / root.gh);
-    property <length> ox: (root.width - root.gw * root.k) / 2;
-    property <length> oy: (root.height - root.gh * root.k) / 2;
-    property <length> dial: root.gh * root.k;
-
-    ChronoDial {
-        x: root.ox;
-        y: root.oy;
-        width: root.dial;
-        hour: root.hour;
-        minute: root.minute;
-        second: root.second;
-    }
-
-    if !root.compact: Rectangle {
-        x: root.ox + 820px * root.k;
-        y: root.oy + 150px * root.k;
-        width: Theme.hairline;
-        height: 380px * root.k;
-        background: Theme.line;
-    }
-
-    readout := VerticalLayout {
-        x: root.ox + (root.compact ? 340px : 876px) * root.k;
-        y: root.oy + (root.dial - self.preferred-height) / 2;
-        width: self.preferred-width;
-        height: self.preferred-height;
-        spacing: 0;
-
-        if !root.compact: Text {
-            text: "LOCAL TIME";
-            font-family: Theme.mono;
-            font-size: Theme.label;
-            letter-spacing: Theme.label-spacing;
-            color: Theme.muted;
-        }
-        Text {
-            text: root.time-hm;
-            font-family: Theme.mono;
-            font-size: (root.compact ? 150px : 220px) * root.k;
-            font-weight: 300;
-            color: Theme.text;
-        }
-        HorizontalLayout {
-            alignment: start;
-            spacing: 16px * root.k;
-            padding-left: 6px * root.k;
-            Text {
-                text: ":" + root.time-ss;
-                font-family: Theme.mono;
-                font-size: (root.compact ? 44px : 64px) * root.k;
-                font-weight: 300;
-                color: Theme.accent-text;
-                vertical-alignment: bottom;
-            }
-            Text {
-                text: root.ampm;
-                font-family: Theme.mono;
-                font-size: (root.compact ? 30px : 40px) * root.k;
-                color: Theme.muted;
-                vertical-alignment: bottom;
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Tape
-// ---------------------------------------------------------------------------
-
-// A minute ruler that slides under a fixed accent needle. 30 minutes are
-// visible; the scale moves continuously with the seconds. Vertical metrics
-// follow the 220 px-tall concept and scale with the ruler's height.
-component TapeRuler inherits Rectangle {
-    in property <int> minute;
-    in property <int> second;
-    in property <color> backdrop: Theme.bg;
-    in property <length> label-size: 40px * root.r;
-
-    property <float> r: root.height / 220px;
-    property <length> per-minute: root.width / 30;
-    property <length> mid: root.width / 2;
-
+    property <float> W: root.compact ? 720 : 1216;
+    property <float> p: (root.minute + root.second / 60) / 60;
+    property <length> fill-w: root.p * root.width;
     clip: true;
 
-    // Baseline
     Rectangle {
         x: 0;
-        y: 140px * root.r;
+        y: 0;
+        width: root.fill-w;
+        height: root.height;
+        background: Theme.tide-fill;
+    }
+
+    for label[i] in [":15", ":30", ":45"]: Rectangle {
+        property <float> tick: (i + 1) * root.W / 4;
+        Rectangle {
+            x: parent.tick * root.k;
+            y: (root.compact ? 270 : 444) * root.k;
+            width: 2 * root.k;
+            height: (root.compact ? 30 : 36) * root.k;
+            background: Theme.muted;
+        }
+        FaceText {
+            k: root.k;
+            size: 24;
+            top: root.compact ? 270 : 446;
+            anchor: parent.tick + (root.compact ? 10 : 12);
+            align: 0;
+            text: label;
+            color: Theme.text;
+        }
+    }
+
+    // Edge line, stopping short of the top and bottom rows.
+    Rectangle {
+        property <float> ew: root.compact ? 6 : 8;
+        x: root.fill-w - self.ew * root.k / 2;
+        y: (root.compact ? 50 : 68) * root.k;
+        width: self.ew * root.k;
+        height: (root.compact ? 212 : 360) * root.k;
+        background: Theme.accent-text;
+    }
+
+    FaceText {
+        k: root.k;
+        size: root.compact ? 28 : 32;
+        top: root.compact ? 14 : 24;
+        anchor: root.compact ? 16 : 24;
+        align: 0;
+        text: root.ampm;
+        color: Theme.text;
+    }
+    FaceText {
+        k: root.k;
+        size: root.compact ? 28 : 32;
+        top: root.compact ? 14 : 24;
+        anchor: root.W - (root.compact ? 16 : 24);
+        align: 1;
+        text: (root.second < 10 ? ":0" : ":") + root.second;
+        color: Theme.text;
+    }
+
+    HourMinute {
+        x: 0;
+        y: (root.compact ? 58 : 82) * root.k;
         width: root.width;
-        height: Theme.hairline;
+        height: (root.compact ? 194 : 326) * root.k;
+        hour: root.hour;
+        minute: root.minute;
+        dw: (root.compact ? 130 : 206) * root.k;
+        sw: (root.compact ? 26 : 42) * root.k;
+        ink: Theme.text;
+        colon: Theme.text;
+    }
+
+    // Border last, so the fill doesn't cover it.
+    Rectangle {
+        border-width: 1px;
+        border-color: Theme.line;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Track: seconds run clockwise around the edge
+// ---------------------------------------------------------------------------
+
+component TrackFace inherits Rectangle {
+    in property <bool> compact;
+    in property <length> k;
+    in property <int> hour;
+    in property <int> minute;
+    in property <int> second;
+    in property <string> ampm;
+
+    property <float> W: root.compact ? 720 : 1216;
+    property <float> H: root.compact ? 300 : 480;
+    property <float> t: root.compact ? 10 : 14;
+    property <float> g: root.compact ? 6 : 8;
+    property <float> slot: root.W / 20;
+    property <float> side: (root.H - 2 * root.t - root.g) / 10;
+
+    // Segment n (0-59) starts right of top center and runs clockwise: 10 along the top
+    // right, 10 down the right, 20 along the bottom, 10 up the left, 10 along the top left.
+    pure function top-slot(n: int) -> int {
+        return n < 10 ? n + 10 : n >= 50 ? n - 50 : 39 - n;
+    }
+    pure function side-slot(n: int) -> int {
+        return n < 20 ? n - 10 : 49 - n;
+    }
+    pure function is-side(n: int) -> bool {
+        return (n >= 10 && n < 20) || (n >= 40 && n < 50);
+    }
+    pure function seg-x(n: int) -> float {
+        if (root.is-side(n)) { return n < 20 ? root.W - root.t : 0; }
+        return root.top-slot(n) * root.slot + root.g / 2;
+    }
+    pure function seg-y(n: int) -> float {
+        if (root.is-side(n)) { return root.t + root.g + root.side-slot(n) * root.side; }
+        return n >= 20 && n < 40 ? root.H - root.t : 0;
+    }
+
+    for n in 60: Rectangle {
+        x: root.seg-x(n) * root.k;
+        y: root.seg-y(n) * root.k;
+        width: (root.is-side(n) ? root.t : root.slot - root.g) * root.k;
+        height: (root.is-side(n) ? root.side - root.g : root.t) * root.k;
+        background: n < root.second ? Theme.accent-text : Theme.line;
+    }
+
+    HourMinute {
+        x: 0;
+        y: (root.compact ? 38 : 58) * root.k;
+        width: root.width;
+        height: (root.compact ? 194 : 310) * root.k;
+        hour: root.hour;
+        minute: root.minute;
+        dw: (root.compact ? 128 : 200) * root.k;
+        sw: (root.compact ? 27 : 42) * root.k;
+        ink: Theme.text;
+        colon: Theme.muted;
+    }
+
+    FaceText {
+        k: root.k;
+        size: root.compact ? 28 : 40;
+        top: root.compact ? 247 : 396;
+        anchor: root.W / 2;
+        align: 2;
+        text: root.ampm;
+        color: Theme.muted;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Hour First: huge hour, smaller minutes in accent
+// ---------------------------------------------------------------------------
+
+component HourFirstFace inherits Rectangle {
+    in property <bool> compact;
+    in property <length> k;
+    in property <int> hour;
+    in property <int> minute;
+    in property <int> second;
+    in property <string> ampm;
+
+    property <float> W: root.compact ? 720 : 1216;
+    property <float> right-x: root.compact ? 437 : 732;
+
+    // Hour, one digit centered in the two-digit space.
+    Rectangle {
+        property <float> dw: root.compact ? 184 : 296;
+        property <float> gap: root.compact ? 22 : 36;
+        property <float> two: 2 * self.dw + self.gap;
+        property <float> x0: root.hour >= 10 ? 0 : (self.two - self.dw) / 2;
+        x: 0;
+        y: (root.compact ? 0 : 4) * root.k;
+        width: self.two * root.k;
+        height: (root.compact ? 300 : 472) * root.k;
+
+        if root.hour >= 10: StrokeDigit {
+            x: 0;
+            y: 0;
+            width: parent.dw * root.k;
+            height: parent.height;
+            digit: Math.floor(root.hour / 10);
+            weight: (root.compact ? 39 : 62) * root.k;
+            ink: Theme.text;
+        }
+        StrokeDigit {
+            x: (root.hour >= 10 ? parent.dw + parent.gap : parent.x0) * root.k;
+            y: 0;
+            width: parent.dw * root.k;
+            height: parent.height;
+            digit: Math.mod(root.hour, 10);
+            weight: (root.compact ? 39 : 62) * root.k;
+            ink: Theme.text;
+        }
+    }
+
+    // Divider
+    Rectangle {
+        x: (root.compact ? 413 : 680) * root.k;
+        y: (root.compact ? 0 : 4) * root.k;
+        width: 1px;
+        height: (root.compact ? 300 : 472) * root.k;
         background: Theme.line;
     }
 
-    // Ticks and labels, 20 minutes either side of now.
-    for i in 41: slot := Rectangle {
-        property <int> off: i - 20;
-        property <int> m: Math.mod(root.minute + self.off + 60, 60);
-        property <bool> major: Math.mod(self.m, 5) == 0;
-        x: root.mid + (self.off - root.second / 60) * root.per-minute;
-        y: 0;
-        width: 0;
-        height: root.height;
+    FaceText {
+        k: root.k;
+        size: root.compact ? 28 : 40;
+        top: root.compact ? 0 : 4;
+        anchor: root.right-x;
+        align: 0;
+        text: root.ampm;
+        color: Theme.text;
+    }
+    FaceText {
+        k: root.k;
+        size: root.compact ? 28 : 40;
+        top: root.compact ? 0 : 4;
+        anchor: root.W;
+        align: 1;
+        text: (root.second < 10 ? ":0" : ":") + root.second;
+        color: Theme.muted;
+    }
 
+    // Minutes, always two digits.
+    Rectangle {
+        property <float> dw: root.compact ? 130 : 224;
+        property <float> gap: root.compact ? 23 : 36;
+        x: root.right-x * root.k;
+        y: (root.compact ? 50 : 86) * root.k;
+        width: (2 * self.dw + self.gap) * root.k;
+        height: (root.compact ? 200 : 316) * root.k;
+
+        for d[i] in [Math.floor(root.minute / 10), Math.mod(root.minute, 10)]: StrokeDigit {
+            x: i * (parent.dw + parent.gap) * root.k;
+            y: 0;
+            width: parent.dw * root.k;
+            height: parent.height;
+            digit: d;
+            weight: (root.compact ? 27 : 44) * root.k;
+            ink: Theme.accent-text;
+        }
+    }
+
+    // Seconds bar
+    Rectangle {
+        x: root.right-x * root.k;
+        y: (root.compact ? 288 : 456) * root.k;
+        width: (root.compact ? 283 : 484) * root.k;
+        height: 12 * root.k;
+        background: Theme.line;
         Rectangle {
-            x: -self.width / 2;
-            y: (slot.major ? 80px : 116px) * root.r;
-            width: slot.major ? max(1px, 2px * root.r) : 1px;
-            height: (slot.major ? 60px : 24px) * root.r;
-            background: slot.major ? Theme.text : Theme.muted;
-        }
-        if slot.major: Text {
-            x: -80px * root.r;
-            y: 156px * root.r;
-            width: 160px * root.r;
-            text: ":" + (slot.m < 10 ? "0" : "") + slot.m;
-            font-family: Theme.mono;
-            font-size: root.label-size;
-            font-weight: 300;
-            color: Theme.muted;
-            horizontal-alignment: center;
-        }
-    }
-
-    // Edge fades
-    Rectangle {
-        x: 0;
-        width: root.width * 0.18;
-        height: root.height;
-        background: @linear-gradient(90deg, root.backdrop 0%, root.backdrop.transparentize(100%) 100%);
-    }
-    Rectangle {
-        x: root.width * 0.82;
-        width: root.width * 0.18;
-        height: root.height;
-        background: @linear-gradient(270deg, root.backdrop 0%, root.backdrop.transparentize(100%) 100%);
-    }
-
-    // Fixed needle: square head at the top, line down to just past the baseline.
-    // y must be explicit: Slint centers elements that don't set it.
-    Rectangle {
-        x: root.mid - self.width / 2;
-        y: 0;
-        width: max(2px, 3px * root.r);
-        height: 150px * root.r;
-        background: Theme.accent-fill;
-    }
-    Rectangle {
-        x: root.mid - self.width / 2;
-        y: 0;
-        width: 18px * root.r;
-        height: 18px * root.r;
-        background: Theme.accent-fill;
-    }
-}
-
-// Full (screensaver): HOUR column | rule | MINUTE, the ruler, SECONDS bar.
-// Compact (dashboard, thumbnails): H:MM with AM and :ss beside it, ruler below.
-component TapeFace inherits Rectangle {
-    in property <bool> compact;
-    in property <string> hour-label;
-    in property <string> minute-label;
-    in property <string> ampm;
-    in property <int> hour;
-    in property <int> minute;
-    in property <int> second;
-    in property <color> backdrop: Theme.bg;
-
-    // Concept group sizes: full 1734 x 600, compact 848 x 360.
-    property <length> gw: root.compact ? 848px : 1734px;
-    property <length> gh: root.compact ? 360px : 600px;
-    property <float> k: min(root.width / root.gw, root.height / root.gh);
-    property <length> ox: (root.width - root.gw * root.k) / 2;
-    property <length> oy: (root.height - root.gh * root.k) / 2;
-
-    // ---- full ----
-    if !root.compact: Rectangle {
-        x: root.ox;
-        y: root.oy;
-        width: root.gw * root.k;
-        height: root.gh * root.k;
-
-        // Hour column
-        VerticalLayout {
             x: 0;
             y: 0;
-            width: 474px * root.k;
-            alignment: start;
-            spacing: 0;
-            Text {
-                text: "HOUR";
-                font-family: Theme.mono;
-                font-size: Theme.label;
-                letter-spacing: Theme.label-spacing;
-                color: Theme.muted;
-            }
-            Text {
-                text: root.hour;   // no leading zero, like the compact layout
-                font-family: Theme.mono;
-                font-size: 360px * root.k;
-                font-weight: 300;
-                color: Theme.text;
-            }
-            Text {
-                text: root.ampm;
-                font-family: Theme.mono;
-                font-size: 40px * root.k;
-                letter-spacing: 4.8px * root.k;
-                color: Theme.muted;
-            }
-        }
-
-        Rectangle {
-            x: 474px * root.k;
-            width: Theme.hairline;
+            width: parent.width * root.second / 60;
             height: parent.height;
-            background: Theme.line;
-        }
-
-        // Minute column
-        VerticalLayout {
-            x: 554px * root.k;
-            y: 0;
-            width: 1180px * root.k;
-            height: parent.height;
-            spacing: 0;
-            Text {
-                text: "MINUTE";
-                font-family: Theme.mono;
-                font-size: Theme.label;
-                letter-spacing: Theme.label-spacing;
-                color: Theme.muted;
-            }
-            Text {
-                text: ":" + root.minute-label;
-                font-family: Theme.mono;
-                font-size: 150px * root.k;
-                font-weight: 300;
-                color: Theme.text;
-            }
-            TapeRuler {
-                width: 1180px * root.k;
-                height: 220px * root.k;
-                minute: root.minute;
-                second: root.second;
-                backdrop: root.backdrop;
-            }
-            Rectangle { vertical-stretch: 1; }
-            HorizontalLayout {
-                spacing: 24px * root.k;
-                Text {
-                    // Bar starts 160 units into the column, as in the concept.
-                    width: 136px * root.k;
-                    text: "SECONDS";
-                    font-family: Theme.mono;
-                    font-size: Theme.label;
-                    letter-spacing: Theme.label-spacing;
-                    color: Theme.muted;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    Rectangle {
-                        x: 0;
-                        y: (parent.height - self.height) / 2;
-                        width: parent.width;
-                        height: max(2px, 4px * root.k);
-                        background: Theme.line;
-                    }
-                    Rectangle {
-                        x: 0;
-                        y: (parent.height - self.height) / 2;
-                        width: parent.width * root.second / 60;
-                        height: max(2px, 4px * root.k);
-                        background: Theme.accent-fill;
-                    }
-                }
-            }
-            Text {
-                text: (root.second < 10 ? "0" : "") + root.second;
-                font-family: Theme.mono;
-                font-size: 30px * root.k;
-                color: Theme.accent-text;
-            }
-        }
-    }
-
-    // ---- compact ----
-    if root.compact: VerticalLayout {
-        x: root.ox;
-        y: root.oy;
-        width: root.gw * root.k;
-        height: root.gh * root.k;
-        alignment: center;
-        spacing: 0;
-
-        HorizontalLayout {
-            alignment: start;
-            spacing: 40px * root.k;
-            HorizontalLayout {
-                spacing: 0;
-                Text { text: root.hour; font-family: Theme.mono; font-size: 170px * root.k; font-weight: 300; color: Theme.text; }
-                Text { text: ":"; font-family: Theme.mono; font-size: 170px * root.k; font-weight: 300; color: Theme.muted; }
-                Text { text: root.minute-label; font-family: Theme.mono; font-size: 170px * root.k; font-weight: 300; color: Theme.text; }
-            }
-            VerticalLayout {
-                alignment: center;
-                spacing: 14px * root.k;
-                Text { text: root.ampm; font-family: Theme.mono; font-size: 30px * root.k; color: Theme.muted; }
-                Text { text: ":" + (root.second < 10 ? "0" : "") + root.second; font-family: Theme.mono; font-size: 30px * root.k; color: Theme.accent-text; }
-            }
-        }
-        TapeRuler {
-            width: 848px * root.k;
-            height: 136px * root.k;
-            label-size: 24px * root.k;
-            minute: root.minute;
-            second: root.second;
-            backdrop: root.backdrop;
+            background: Theme.accent-text;
         }
     }
 }
 
 // ---------------------------------------------------------------------------
-// ClockDisplay: picks the face. Same inputs as before, plus `backdrop`
-// (the color behind the clock, used by the Tape edge fades).
+// Spoken: the time in words
 // ---------------------------------------------------------------------------
 
-export component ClockDisplay inherits Rectangle {
-    in property <string> face: "digital";
-    in property <string> time-hm;
-    in property <string> time-ss;
+component SpokenFace inherits Rectangle {
+    in property <bool> compact;
+    in property <length> k;
     in property <string> ampm;
-    in property <string> hour-label;
-    in property <string> minute-label;
-    in property <string> hour-tens;
-    in property <string> hour-ones;
-    in property <string> minute-tens;
-    in property <string> minute-ones;
-    in property <string> previous-minute;   // no longer used by Tape; kept for compatibility
-    in property <string> next-minute;       // no longer used by Tape; kept for compatibility
-    in property <int> hour;
+    in property <string> spoken-hour;
+    in property <string> spoken-minute;
+    in property <string> spoken-second;
+
+    property <float> W: root.compact ? 720 : 1216;
+    property <float> big: root.compact ? 98 : 168;
+    // Weight 400, not the spec's 500: 500 renders much heavier than the concept images.
+
+    FaceText {
+        k: root.k;
+        size: root.big;
+        top: root.compact ? 10 : 24;
+        anchor: root.compact ? -4 : -6;
+        align: 0;
+        text: root.spoken-hour;
+        font-weight: 400;
+        letter-spacing: (root.compact ? -1 : -2) * root.k;
+        color: Theme.text;
+    }
+    FaceText {
+        k: root.k;
+        size: root.big;
+        top: root.compact ? 122 : 214;
+        anchor: root.compact ? -4 : -6;
+        align: 0;
+        text: root.spoken-minute;
+        font-weight: 400;
+        letter-spacing: (root.compact ? -1 : -2) * root.k;
+        color: Theme.accent-text;
+    }
+    FaceText {
+        k: root.k;
+        size: root.compact ? 28 : 40;
+        top: root.compact ? 254 : 420;
+        anchor: 0;
+        align: 0;
+        text: root.spoken-second;
+        color: Theme.muted;
+    }
+    FaceText {
+        k: root.k;
+        size: root.compact ? 28 : 40;
+        top: root.compact ? 254 : 420;
+        anchor: root.W;
+        align: 1;
+        text: root.ampm;
+        color: Theme.text;
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+// Fills the box it's given and centers its design box (full 1216×480, compact 720×300).
+export component ClockFace inherits Rectangle {
+    in property <string> face: "tide";
+    in property <bool> compact;          // false = screensaver, true = dashboard and Settings
+    in property <int> hour;              // 1-12
     in property <int> minute;
     in property <int> second;
-    in property <length> size: Theme.clock-dashboard;
-    in property <color> backdrop: Theme.bg;
-    // Dashboard and Settings thumbnails use the compact layouts; the
-    // screensaver (480u) uses the full ones.
-    property <bool> compact: root.size < 360 * Theme.u;
+    in property <string> ampm;
+    in property <string> spoken-hour;    // "TEN"
+    in property <string> spoken-minute;  // "FORTY-TWO"
+    in property <string> spoken-second;  // "AND EIGHTEEN SECONDS"
 
-    width: size * 3.5;
-    height: size * 1.25;
-    background: transparent;
+    // One design unit. All numbers in the faces are multiples of this.
+    property <length> k: root.compact
+        ? min(root.width / 720, root.height / 300)
+        : min(root.width / 1216, root.height / 480);
+    property <length> box-w: (root.compact ? 720 : 1216) * root.k;
+    property <length> box-h: (root.compact ? 300 : 480) * root.k;
+    property <length> box-x: (root.width - root.box-w) / 2;
+    property <length> box-y: (root.height - root.box-h) / 2;
 
-    if face == "digital": HorizontalLayout {
-        alignment: start;
-        spacing: size * 0.06;
-        Text {
-            text: root.time-hm;
-            font-family: Theme.mono;
-            font-size: root.size;
-            font-weight: 300;
-            color: Theme.text;
-            vertical-alignment: center;
-        }
-        VerticalLayout {
-            alignment: center;
-            spacing: root.size * 0.04;
-            Text {
-                text: root.ampm;
-                font-family: Theme.mono;
-                font-size: root.size * 0.16;
-                font-weight: 400;
-                color: Theme.accent-text;
-            }
-            Text {
-                text: root.time-ss;
-                font-family: Theme.mono;
-                font-size: root.size * 0.16;
-                font-weight: 300;
-                color: Theme.muted;
-            }
-        }
-    }
-
-    if face == "chronograph": ChronographFace {
-        width: root.width;
-        height: root.height;
+    if root.face == "tide": TideFace {
+        x: root.box-x;
+        y: root.box-y;
+        width: root.box-w;
+        height: root.box-h;
         compact: root.compact;
-        time-hm: root.time-hm;
-        time-ss: root.time-ss;
-        ampm: root.ampm;
+        k: root.k;
         hour: root.hour;
         minute: root.minute;
         second: root.second;
-    }
-
-    if face == "split-flap": HorizontalLayout {
-        alignment: center;
-        spacing: root.size * 0.06;
-        for value in [root.hour-label, root.minute-label]: Rectangle {
-            width: root.size * 0.88;
-            height: root.size * 0.94;
-            border-radius: root.size / 36;
-            border-width: Theme.hairline;
-            border-color: Theme.line;
-            background: Theme.panel;
-
-            Text {
-                x: 0;
-                y: parent.height / 2 - self.height / 2;
-                width: parent.width;
-                text: value;
-                font-family: Theme.mono;
-                font-size: root.size * 0.7;
-                font-weight: 300;
-                color: Theme.text;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            Rectangle {
-                x: 0;
-                y: parent.height / 2 - max(1px, root.size / 240);
-                width: parent.width;
-                height: max(1px, root.size / 120);
-                background: Theme.bg;
-                opacity: 0.8;
-            }
-        }
-        Text {
-            text: root.time-ss;
-            font-family: Theme.mono;
-            font-size: root.size * 0.2;
-            color: Theme.muted;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.ampm;
-            font-family: Theme.mono;
-            font-size: root.size * 0.16;
-            color: Theme.accent-text;
-            vertical-alignment: center;
-        }
-    }
-
-    if face == "tape": TapeFace {
-        width: root.width;
-        height: root.height;
-        compact: root.compact;
-        hour-label: root.hour-label;
-        minute-label: root.minute-label;
         ampm: root.ampm;
+    }
+    if root.face == "track": TrackFace {
+        x: root.box-x;
+        y: root.box-y;
+        width: root.box-w;
+        height: root.box-h;
+        compact: root.compact;
+        k: root.k;
         hour: root.hour;
         minute: root.minute;
         second: root.second;
-        backdrop: root.backdrop;
-    }
-
-    if face == "dot-matrix": DotMatrixFace {
-        width: root.width;
-        height: root.height;
-        hour-tens: root.hour-tens;
-        hour-ones: root.hour-ones;
-        minute-tens: root.minute-tens;
-        minute-ones: root.minute-ones;
         ampm: root.ampm;
+    }
+    if root.face == "hour-first": HourFirstFace {
+        x: root.box-x;
+        y: root.box-y;
+        width: root.box-w;
+        height: root.box-h;
+        compact: root.compact;
+        k: root.k;
+        hour: root.hour;
+        minute: root.minute;
         second: root.second;
+        ampm: root.ampm;
+    }
+    if root.face == "spoken": SpokenFace {
+        x: root.box-x;
+        y: root.box-y;
+        width: root.box-w;
+        height: root.box-h;
+        compact: root.compact;
+        k: root.k;
+        ampm: root.ampm;
+        spoken-hour: root.spoken-hour;
+        spoken-minute: root.spoken-minute;
+        spoken-second: root.spoken-second;
     }
 }

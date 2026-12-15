@@ -1,8 +1,8 @@
 import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { TextButton, Check } from "widgets/controls.slint";
-import { ClockDisplay } from "widgets/clock-faces.slint";
-import { Leaf, Display } from "state.slint";
+import { ClockFace } from "widgets/clock-faces.slint";
+import { Chat, Leaf, Display } from "state.slint";
 import { Slider } from "std-widgets.slint";
 
 component ClockFaceOption inherits Rectangle {
@@ -12,39 +12,30 @@ component ClockFaceOption inherits Rectangle {
     callback choose(string);
 
     horizontal-stretch: 1;
-    height: 144 * Theme.u;
+    height: (Theme.deck ? 252 : 210) * Theme.u;
+    // Same base width for every card, so the row splits evenly whatever the preview holds.
+    preferred-width: 100px;
+    min-width: 0;
     border-radius: Theme.radius;
-    border-width: selected ? 2 * Theme.u : Theme.hairline;
+    border-width: selected ? 3 * Theme.u : Theme.hairline;
     border-color: selected ? Theme.accent-fill : Theme.line;
-    background: selected ? Theme.panel : transparent;
+    background: Theme.bg;
 
     VerticalLayout {
-        padding: 8 * Theme.u;
+        padding: 12 * Theme.u;
         spacing: 6 * Theme.u;
-        Rectangle {
+        // A fixed 10:42:18 AM, so Settings doesn't redraw every second.
+        ClockFace {
             vertical-stretch: 1;
-            HorizontalLayout {
-                alignment: center;
-                ClockDisplay {
-                    face: root.face;
-                    time-hm: "12:34";
-                    time-ss: "56";
-                    ampm: "PM";
-                    hour-label: "12";
-                    minute-label: "34";
-                    hour-tens: "1";
-                    hour-ones: "2";
-                    minute-tens: "3";
-                    minute-ones: "4";
-                    previous-minute: "33";
-                    next-minute: "35";
-                    hour: 12;
-                    minute: 34;
-                    second: 56;
-                    size: 36 * Theme.u;
-                    backdrop: root.selected ? Theme.panel : Theme.bg;
-                }
-            }
+            face: root.face;
+            compact: true;
+            hour: 10;
+            minute: 42;
+            second: 18;
+            ampm: "AM";
+            spoken-hour: "TEN";
+            spoken-minute: "FORTY-TWO";
+            spoken-second: "AND EIGHTEEN SECONDS";
         }
         Label {
             text: root.title;
@@ -71,7 +62,7 @@ export component SettingsScreen inherits Rectangle {
     in-out property <string> google-calendar-status: "NOT CONNECTED";
     in-out property <bool> google-tasks: true;
     in-out property <bool> google-busy: false;
-    in-out property <string> clock-face: "digital";
+    in-out property <string> clock-face: "tide";
     in-out property <bool> night-enabled: true;
     in-out property <string> night-start: "10:00 PM";
     in-out property <string> night-end: "6:00 AM";
@@ -83,6 +74,11 @@ export component SettingsScreen inherits Rectangle {
     callback connect-google(string, bool);
     callback connect-calendar();
     callback disconnect-google();
+
+    function choose-face(face: string) {
+        root.clock-face = face;
+        root.clock-face-changed(face);
+    }
 
     layout := VerticalLayout {
         padding-left: Theme.page-pad;
@@ -122,45 +118,52 @@ export component SettingsScreen inherits Rectangle {
                 padding-bottom: 16 * Theme.u;
                 spacing: 12 * Theme.u;
                 Label {
-                    text: "APPEARANCE · CLOCK FACE · APPLIES TO DASHBOARD AND IDLE";
+                    text: "CLOCK FACE · DASHBOARD AND SCREENSAVER";
                     color: Theme.muted;
                 }
-                HorizontalLayout {
-                    spacing: 10 * Theme.u;
-                    ClockFaceOption {
-                        face: "digital";
-                        title: "DIGITAL";
-                        selected: root.clock-face == self.face;
-                        choose(value) => {
-                            root.clock-face = value;
-                            root.clock-face-changed(value);
+                // Deck: 2×2. Desktop: one row of four.
+                VerticalLayout {
+                    spacing: 20 * Theme.u;
+                    HorizontalLayout {
+                        spacing: 20 * Theme.u;
+                        ClockFaceOption {
+                            face: "tide";
+                            title: "TIDE";
+                            selected: root.clock-face == self.face;
+                            choose(value) => { root.choose-face(value); }
+                        }
+                        ClockFaceOption {
+                            face: "track";
+                            title: "TRACK";
+                            selected: root.clock-face == self.face;
+                            choose(value) => { root.choose-face(value); }
+                        }
+                        if !Theme.deck: ClockFaceOption {
+                            face: "hour-first";
+                            title: "HOUR FIRST";
+                            selected: root.clock-face == self.face;
+                            choose(value) => { root.choose-face(value); }
+                        }
+                        if !Theme.deck: ClockFaceOption {
+                            face: "spoken";
+                            title: "SPOKEN";
+                            selected: root.clock-face == self.face;
+                            choose(value) => { root.choose-face(value); }
                         }
                     }
-                    ClockFaceOption {
-                        face: "chronograph";
-                        title: "CHRONOGRAPH";
-                        selected: root.clock-face == self.face;
-                        choose(value) => {
-                            root.clock-face = value;
-                            root.clock-face-changed(value);
+                    if Theme.deck: HorizontalLayout {
+                        spacing: 20 * Theme.u;
+                        ClockFaceOption {
+                            face: "hour-first";
+                            title: "HOUR FIRST";
+                            selected: root.clock-face == self.face;
+                            choose(value) => { root.choose-face(value); }
                         }
-                    }
-                    ClockFaceOption {
-                        face: "split-flap";
-                        title: "SPLIT-FLAP";
-                        selected: root.clock-face == self.face;
-                        choose(value) => {
-                            root.clock-face = value;
-                            root.clock-face-changed(value);
-                        }
-                    }
-                    ClockFaceOption {
-                        face: "tape";
-                        title: "TAPE";
-                        selected: root.clock-face == self.face;
-                        choose(value) => {
-                            root.clock-face = value;
-                            root.clock-face-changed(value);
+                        ClockFaceOption {
+                            face: "spoken";
+                            title: "SPOKEN";
+                            selected: root.clock-face == self.face;
+                            choose(value) => { root.choose-face(value); }
                         }
                     }
                 }
@@ -837,6 +840,66 @@ export component SettingsScreen inherits Rectangle {
                         text: "CHECK GNOME ONLINE ACCOUNTS";
                         enabled: !root.google-busy;
                         clicked => { root.connect-calendar(); }
+                    }
+                }
+            }
+        }
+
+        // Deck: the Assistant has no room for its privacy column, so its facts live here.
+        if Theme.deck: VerticalLayout {
+            spacing: 20 * Theme.u;
+            Label {
+                text: "ASSISTANT PRIVACY";
+                color: Theme.text;
+                font-size: Theme.title(24);
+                font-weight: 600;
+            }
+            Rectangle {
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.panel;
+                border-radius: 8 * Theme.u;
+
+                VerticalLayout {
+                    padding-left: 20 * Theme.u;
+                    padding-right: 20 * Theme.u;
+                    padding-top: 20 * Theme.u;
+                    padding-bottom: 20 * Theme.u;
+                    spacing: 16 * Theme.u;
+                    HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        Label { width: 220 * Theme.u; text: "LOCAL MODEL"; color: Theme.muted; vertical-alignment: center; }
+                        Label { text: Chat.local-model; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        Label { width: 220 * Theme.u; text: "ADDRESS"; color: Theme.muted; vertical-alignment: center; }
+                        Label { text: Chat.local-address; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        Label { width: 220 * Theme.u; text: "STATUS"; color: Theme.muted; vertical-alignment: center; }
+                        Label {
+                            text: Chat.local-status;
+                            color: Chat.local-status == "READY" ? Theme.accent-text : Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12 * Theme.u;
+                        Label { width: 220 * Theme.u; text: "CLOUD"; color: Theme.muted; vertical-alignment: center; }
+                        Label { text: Chat.cloud-status; color: Theme.text; vertical-alignment: center; overflow: elide; }
+                    }
+                    Text {
+                        // An explicit width: inside the `if`, a wrapped text otherwise reports one
+                        // line to the Flickable and the SAVE row can't be scrolled into view.
+                        width: root.width - 2 * Theme.page-pad - 40 * Theme.u;
+                        text: "Every conversation starts on LOCAL and is answered by the model on this device. Nothing leaves the device unless you switch a conversation to CLOUD, and cloud replies are labelled. Clock commands are handled without any AI.";
+                        font-family: Theme.sans;
+                        font-size: Theme.small(15);
+                        color: Theme.muted;
+                        wrap: word-wrap;
                     }
                 }
             }

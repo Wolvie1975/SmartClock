@@ -6,10 +6,10 @@ import { AssistantScreen } from "assistant.slint";
 import { SettingsScreen } from "settings.slint";
 import { TimerTakeover, AlarmTakeover, LeafTakeover } from "takeover.slint";
 import { TextButton } from "widgets/controls.slint";
-import { NewsItem, Leaf } from "state.slint";
+import { Leaf } from "state.slint";
 
 export { Theme }
-export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, NewsItem, Leaf, Display } from "state.slint";
+export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, Leaf, Display } from "state.slint";
 
 export enum Screen { idle, dashboard, assistant, settings }
 export enum Overlay { none, timer, alarm, leaf }
@@ -19,7 +19,9 @@ component Tab inherits Rectangle {
     in property <bool> active;
     callback clicked();
     min-width: Theme.touch;
-    height: Theme.touch;
+    // On the Deck a tab fills the 64u header, so its label lines up with the others and its
+    // underline sits on the header's bottom edge.
+    height: Theme.deck ? 64 * Theme.u : Theme.touch;
     HorizontalLayout {
         padding-left: 4 * Theme.u;
         padding-right: 4 * Theme.u;
@@ -58,22 +60,16 @@ export component AppWindow inherits Window {
     in-out property <Overlay> overlay: Overlay.none;
 
     // Clock values pushed from Rust every tick
-    in property <string> time-hm: "12:00";
-    in property <string> time-ss: "00";
     in property <string> ampm: "AM";
-    in-out property <string> clock-face: "digital";
-    in property <string> hour-label: "12";
-    in property <string> minute-label: "00";
-    in property <string> hour-tens: "1";
-    in property <string> hour-ones: "2";
-    in property <string> minute-tens: "0";
-    in property <string> minute-ones: "0";
-    in property <string> previous-minute: "59";
-    in property <string> next-minute: "01";
+    in-out property <string> clock-face: "tide";
+    in property <string> spoken-hour: "TWELVE";
+    in property <string> spoken-minute: "O’CLOCK";
+    in property <string> spoken-second: "AND ZERO SECONDS";
     in property <int> clock-hour: 12;
     in property <int> clock-minute: 0;
     in property <int> clock-second: 0;
     in property <string> date-label: "";
+    in property <string> date-short: "";   // "TUE, 15 DEC" (Deck header)
     in property <string> tz-label: "";
     in property <string> week-label: "";
     in property <string> info-strip: "";
@@ -101,9 +97,6 @@ export component AppWindow inherits Window {
     in property <string> google-calendar-status: "NOT CONNECTED";
     in property <bool> google-tasks: true;
     in property <bool> google-busy: false;
-    in property <[NewsItem]> news-items;
-    in property <string> news-footer: "LOADING · GOOGLE NEWS";
-    in property <bool> news-offline: false;
     in-out property <string> settings-save-status: "";
 
     callback activity();          // any pointer movement → reset idle timer
@@ -114,10 +107,11 @@ export component AppWindow inherits Window {
     callback connect-google(string, bool);
     callback connect-calendar();
     callback disconnect-google();
-    callback open-news(string);
 
     // CLOSE asks once before quitting, because alarms stop when the app closes.
     property <bool> confirm-close: false;
+    // The Deck hides the tabs while confirming, so the short question fits.
+    property <bool> deck-confirm: Theme.deck && root.confirm-close;
 
     // Pointer activity anywhere in the window.
     TouchArea {
@@ -126,18 +120,11 @@ export component AppWindow inherits Window {
         pointer-event(e) => { root.activity(); }
 
         if root.screen == Screen.idle: IdleScreen {
-            time-hm: root.time-hm;
-            time-ss: root.time-ss;
             ampm: root.ampm;
             clock-face: root.clock-face;
-            hour-label: root.hour-label;
-            minute-label: root.minute-label;
-            hour-tens: root.hour-tens;
-            hour-ones: root.hour-ones;
-            minute-tens: root.minute-tens;
-            minute-ones: root.minute-ones;
-            previous-minute: root.previous-minute;
-            next-minute: root.next-minute;
+            spoken-hour: root.spoken-hour;
+            spoken-minute: root.spoken-minute;
+            spoken-second: root.spoken-second;
             hour: root.clock-hour;
             minute: root.clock-minute;
             second: root.clock-second;
@@ -162,11 +149,11 @@ export component AppWindow inherits Window {
                     padding-left: Theme.page-pad;
                     padding-right: Theme.page-pad;
                     spacing: 32 * Theme.u;
-                    Label { text: "SMART CLOCK"; color: Theme.text; vertical-alignment: center; }
+                    Label { text: Theme.deck ? root.date-short : "SMART CLOCK"; color: Theme.text; vertical-alignment: center; }
                     Rectangle { width: 32 * Theme.u; }
-                    Tab { text: "DASHBOARD"; active: root.screen == Screen.dashboard; clicked => { root.screen = Screen.dashboard; } }
-                    Tab { text: "ASSISTANT"; active: root.screen == Screen.assistant; clicked => { root.screen = Screen.assistant; } }
-                    Tab { text: "SETTINGS";  active: root.screen == Screen.settings;  clicked => { root.screen = Screen.settings; } }
+                    if !root.deck-confirm: Tab { text: "DASHBOARD"; active: root.screen == Screen.dashboard; clicked => { root.screen = Screen.dashboard; } }
+                    if !root.deck-confirm: Tab { text: "ASSISTANT"; active: root.screen == Screen.assistant; clicked => { root.screen = Screen.assistant; } }
+                    if !root.deck-confirm: Tab { text: "SETTINGS";  active: root.screen == Screen.settings;  clicked => { root.screen = Screen.settings; } }
                     Rectangle { horizontal-stretch: 1; }
                     VerticalLayout {
                         alignment: center;
@@ -187,7 +174,7 @@ export component AppWindow inherits Window {
                     if root.confirm-close: HorizontalLayout {
                         spacing: 20 * Theme.u;
                         Label {
-                            text: "CLOSE THE CLOCK? ALARMS WON'T RING WHILE IT'S CLOSED";
+                            text: Theme.deck ? "CLOSE? ALARMS WON’T RING" : "CLOSE THE CLOCK? ALARMS WON'T RING WHILE IT'S CLOSED";
                             color: Theme.accent-text;
                             vertical-alignment: center;
                         }
@@ -213,27 +200,17 @@ export component AppWindow inherits Window {
             }
 
             if root.screen == Screen.dashboard: Dashboard {
-                time-hm: root.time-hm;
-                time-ss: root.time-ss;
+                covered: root.overlay != Overlay.none;
                 ampm: root.ampm;
                 clock-face: root.clock-face;
-                hour-label: root.hour-label;
-                minute-label: root.minute-label;
-                hour-tens: root.hour-tens;
-                hour-ones: root.hour-ones;
-                minute-tens: root.minute-tens;
-                minute-ones: root.minute-ones;
-                previous-minute: root.previous-minute;
-                next-minute: root.next-minute;
+                spoken-hour: root.spoken-hour;
+                spoken-minute: root.spoken-minute;
+                spoken-second: root.spoken-second;
                 hour: root.clock-hour;
                 minute: root.clock-minute;
                 second: root.clock-second;
                 date-label: root.date-label;
                 day-progress: root.day-progress;
-                news-items: root.news-items;
-                news-footer: root.news-footer;
-                news-offline: root.news-offline;
-                open-news(url) => { root.open-news(url); }
             }
             if root.screen == Screen.assistant: AssistantScreen { }
             if root.screen == Screen.settings: SettingsScreen {

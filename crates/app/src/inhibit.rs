@@ -118,10 +118,17 @@ impl Backend {
         match self {
             Backend::Gnome | Backend::Cinnamon => {
                 proxy
-                    .call("Inhibit", &("smart-clock", 0u32, "Clock display", INHIBIT_IDLE))
+                    .call(
+                        "Inhibit",
+                        &("smart-clock", 0u32, "Clock display", INHIBIT_IDLE),
+                    )
                     .await
             }
-            Backend::ScreenSaver => proxy.call("Inhibit", &("smart-clock", "Clock display")).await,
+            Backend::ScreenSaver => {
+                proxy
+                    .call("Inhibit", &("smart-clock", "Clock display"))
+                    .await
+            }
         }
     }
 

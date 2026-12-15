@@ -2,7 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use chrono::{Datelike, Local, Timelike};
-use clock_core::Store;
+use clock_core::{spoken::spoken_time, Store};
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::{
     cell::Cell,
@@ -36,7 +36,11 @@ const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL: &str = "llama3.2:3b";
 const DEFAULT_CLOUD_PROVIDER: &str = "ANTHROPIC";
 const DEFAULT_CLOUD_MODEL: &str = "claude-opus-5-5";
-const DEFAULT_CLOCK_FACE: &str = "digital";
+const DEFAULT_CLOCK_FACE: &str = "tide";
+/// Every clock face id the UI knows (docs/DECK-REDESIGN-AGENT.md §2.1).
+const CLOCK_FACES: [&str; 4] = ["tide", "track", "hour-first", "spoken"];
+/// Faces removed in the Deck redesign. A saved one is replaced with the default.
+const OLD_CLOCK_FACES: [&str; 5] = ["digital", "chronograph", "split-flap", "tape", "dot-matrix"];
 /// Burn-in drift cycle on the idle screen, one step per minute (px).
 const DRIFT: [(f32, f32); 6] = [
     (0., 0.),
@@ -99,18 +103,7 @@ fn main() -> anyhow::Result<()> {
     }
     let theme = ui.global::<Theme>();
     theme.set_dark(store.get_setting("theme")?.as_deref() != Some("light"));
-    let saved_clock_face = store.get_setting("clock_face")?;
-    let clock_face = match saved_clock_face.as_deref() {
-        Some(face @ ("digital" | "chronograph" | "split-flap" | "tape" | "dot-matrix")) => {
-            face.to_string()
-        }
-        None => DEFAULT_CLOCK_FACE.to_string(),
-        Some(invalid) => {
-            tracing::warn!("unknown saved clock face {invalid:?}; using digital");
-            DEFAULT_CLOCK_FACE.to_string()
-        }
-    };
-    ui.set_clock_face(clock_face.into());
+    ui.set_clock_face(load_clock_face(&store)?.into());
     if store.get_setting("start_on")?.as_deref() == Some("idle") {
         ui.set_screen(Screen::Idle);
     }
@@ -139,6 +132,7 @@ fn main() -> anyhow::Result<()> {
         let a = activity.clone();
         move || a()
     });
+    dash.dashboard_shown(&ui);
     let google = google_controller::GoogleController::install(&ui, store.clone())?;
     let leaf_demo = args.iter().any(|a| a == "--leaf-demo");
     let leaf = leaf_task::LeafController::install(&ui, store.clone(), leaf_demo)?;
@@ -333,10 +327,7 @@ fn main() -> anyhow::Result<()> {
         let store = store.clone();
         move |face: slint::SharedString| {
             let face = face.as_str();
-            if !matches!(
-                face,
-                "digital" | "chronograph" | "split-flap" | "tape" | "dot-matrix"
-            ) {
+            if !CLOCK_FACES.contains(&face) {
                 tracing::error!("ignoring unknown clock face selection {face:?}");
                 if let Some(ui) = weak.upgrade() {
                     ui.set_settings_save_status("SAVE FAILED".into());
@@ -402,6 +393,8 @@ fn main() -> anyhow::Result<()> {
     {
         let weak = ui.as_weak();
         let last = last_activity.clone();
+        // The screen at the last tick, to notice the screensaver closing.
+        let was_idle = Cell::new(ui.get_screen() == Screen::Idle);
         tick.start(TimerMode::Repeated, Duration::from_millis(250), move || {
             let Some(ui) = weak.upgrade() else { return };
             let now = Local::now();
@@ -412,16 +405,10 @@ fn main() -> anyhow::Result<()> {
             ui.set_clock_hour(h12 as i32);
             ui.set_clock_minute(now.minute() as i32);
             ui.set_clock_second(now.second() as i32);
-            ui.set_hour_label(format!("{h12:02}").into());
-            ui.set_minute_label(format!("{:02}", now.minute()).into());
-            ui.set_hour_tens((h12 / 10).to_string().into());
-            ui.set_hour_ones((h12 % 10).to_string().into());
-            ui.set_minute_tens((now.minute() / 10).to_string().into());
-            ui.set_minute_ones((now.minute() % 10).to_string().into());
-            ui.set_previous_minute(format!("{:02}", (now.minute() + 59) % 60).into());
-            ui.set_next_minute(format!("{:02}", (now.minute() + 1) % 60).into());
-            ui.set_time_hm(format!("{}:{:02}", h12, now.minute()).into());
-            ui.set_time_ss(format!("{:02}", now.second()).into());
+            let spoken = spoken_time(now.hour(), now.minute(), now.second());
+            ui.set_spoken_hour(spoken.hour.into());
+            ui.set_spoken_minute(spoken.minute.into());
+            ui.set_spoken_second(spoken.second.into());
             ui.set_ampm(if now.hour() >= 12 { "PM" } else { "AM" }.into());
             ui.set_date_label(
                 now.format("%A, %-d %B %Y")
@@ -429,6 +416,7 @@ fn main() -> anyhow::Result<()> {
                     .to_uppercase()
                     .into(),
             );
+            ui.set_date_short(now.format("%a, %-d %b").to_string().to_uppercase().into());
             ui.set_week_label(format!("WEEK {}", now.iso_week().week()).into());
             ui.set_day_progress(now.num_seconds_from_midnight() as f32 / 86_400.0);
             dash.tick(&ui);
@@ -446,6 +434,10 @@ fn main() -> anyhow::Result<()> {
             ui.set_drift_x(dx);
             ui.set_drift_y(dy);
 
+            let idle = ui.get_screen() == Screen::Idle;
+            if was_idle.replace(idle) && ui.get_screen() == Screen::Dashboard {
+                dash.dashboard_shown(&ui);
+            }
             if ui.get_screen() == Screen::Dashboard && last.get().elapsed() >= idle_timeout {
                 ui.set_screen(Screen::Idle);
             }
@@ -528,20 +520,26 @@ fn main() -> anyhow::Result<()> {
                 let w2 = ui.as_weak();
                 let odp = on_deck_panel.clone();
                 let al = apply_layout.clone();
-                display::go_fullscreen(&ui, cli_monitor.clone(), new_open_on, false, move |is_deck, placed_deck| {
-                    odp.set(placed_deck);
-                    if let Some(ui) = w2.upgrade() {
-                        let status = if !is_deck {
-                            "NOT A STEAM DECK"
-                        } else if placed_deck {
-                            "STEAM DECK DETECTED · ON ITS SCREEN"
-                        } else {
-                            "STEAM DECK DETECTED · ON THE MAIN SCREEN"
-                        };
-                        ui.global::<Display>().set_status(status.into());
-                        al(&ui);
-                    }
-                });
+                display::go_fullscreen(
+                    &ui,
+                    cli_monitor.clone(),
+                    new_open_on,
+                    false,
+                    move |is_deck, placed_deck| {
+                        odp.set(placed_deck);
+                        if let Some(ui) = w2.upgrade() {
+                            let status = if !is_deck {
+                                "NOT A STEAM DECK"
+                            } else if placed_deck {
+                                "STEAM DECK DETECTED · ON ITS SCREEN"
+                            } else {
+                                "STEAM DECK DETECTED · ON THE MAIN SCREEN"
+                            };
+                            ui.global::<Display>().set_status(status.into());
+                            al(&ui);
+                        }
+                    },
+                );
             }
         });
     }
@@ -555,21 +553,72 @@ fn main() -> anyhow::Result<()> {
         let weak = ui.as_weak();
         let odp = on_deck_panel.clone();
         let al = apply_layout.clone();
-        display::go_fullscreen(&ui, cli_monitor, open_on, windowed, move |is_deck, placed_deck| {
-            odp.set(placed_deck);
-            if let Some(ui) = weak.upgrade() {
-                let status = if !is_deck {
-                    "NOT A STEAM DECK"
-                } else if placed_deck {
-                    "STEAM DECK DETECTED · ON ITS SCREEN"
-                } else {
-                    "STEAM DECK DETECTED · ON THE MAIN SCREEN"
-                };
-                ui.global::<Display>().set_status(status.into());
-                al(&ui);
-            }
-        });
+        display::go_fullscreen(
+            &ui,
+            cli_monitor,
+            open_on,
+            windowed,
+            move |is_deck, placed_deck| {
+                odp.set(placed_deck);
+                if let Some(ui) = weak.upgrade() {
+                    let status = if !is_deck {
+                        "NOT A STEAM DECK"
+                    } else if placed_deck {
+                        "STEAM DECK DETECTED · ON ITS SCREEN"
+                    } else {
+                        "STEAM DECK DETECTED · ON THE MAIN SCREEN"
+                    };
+                    ui.global::<Display>().set_status(status.into());
+                    al(&ui);
+                }
+            },
+        );
     }
     ui.run()?;
     Ok(())
+}
+
+/// The saved clock face, or the default. A face removed in the Deck redesign is replaced
+/// with the default in the database too, so this is logged once.
+fn load_clock_face(store: &Store) -> anyhow::Result<String> {
+    let saved = store.get_setting("clock_face")?;
+    match saved.as_deref() {
+        Some(face) if CLOCK_FACES.contains(&face) => Ok(face.to_string()),
+        None => Ok(DEFAULT_CLOCK_FACE.to_string()),
+        Some(old) => {
+            if OLD_CLOCK_FACES.contains(&old) {
+                tracing::info!("clock face {old:?} was retired; switching to {DEFAULT_CLOCK_FACE}");
+            } else {
+                tracing::warn!("unknown saved clock face {old:?}; using {DEFAULT_CLOCK_FACE}");
+            }
+            if let Err(e) = store.set_setting("clock_face", DEFAULT_CLOCK_FACE) {
+                tracing::warn!("saving clock face failed: {e}");
+            }
+            Ok(DEFAULT_CLOCK_FACE.to_string())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_clock_face_opens_on_tide_and_is_rewritten() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_setting("clock_face", "tape").unwrap();
+        assert_eq!(load_clock_face(&store).unwrap(), "tide");
+        assert_eq!(
+            store.get_setting("clock_face").unwrap().as_deref(),
+            Some("tide")
+        );
+    }
+
+    #[test]
+    fn current_clock_face_and_default_load() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(load_clock_face(&store).unwrap(), "tide");
+        store.set_setting("clock_face", "spoken").unwrap();
+        assert_eq!(load_clock_face(&store).unwrap(), "spoken");
+    }
 }
