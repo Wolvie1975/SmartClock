@@ -6,6 +6,17 @@ Where the project stands at the end of the first build session (2026-11-13), for
 
 A full-screen Rust + Slint desk clock for a Fedora 45 GNOME/Wayland laptop. The app has timers, alarms and reminders in SQLite, an offline command parser, timer takeover, alarm ringing with snooze, weather, and Google Calendar/Tasks integration. Phase 3 is mostly done: a local assistant on Ollama with tool calls, the command-bar answer card, and the Assistant screen with saved conversations. The app is in the GNOME app menu via `scripts/install-local.sh`. The repo is `https://github.com/Wolvie1975/SmartClock` (branch `development`). Commits after `0b0b6e7` had not been pushed when this file was written.
 
+## Deck redesign and new clock faces (2026-12-15)
+
+Built on branch `feature/clock-refresh` from [docs/DECK-REDESIGN-AGENT.md](docs/DECK-REDESIGN-AGENT.md), one commit per build step. That file replaces `docs/SMART-CLOCK-FACES-AGENT.md` and the Deck dashboard part (§3.6) of `docs/STEAM-DECK-AGENT.md`.
+
+- **Clock faces:** Tide (default), Track, Hour First and Spoken replace all the old faces. A saved old face id is rewritten to `tide` on start.
+- **News is gone:** code, crate, column and cache table (migration 7 drops `news_cache`).
+- **Deck dashboard:** a clock and slate weather row, one tabbed panel for Timers / Alarms / Reminders (the tab is kept in the `dash_tab` setting), and a Leaf panel with an animated battery.
+- **Deck Assistant:** one column with a CHATS list; privacy facts in Settings → ASSISTANT PRIVACY.
+- **Desktop:** only the clock face, the face picker and the removed News code changed.
+- **Still to do:** Jason's on-screen checks in §7 of the spec, on the Deck itself. Then one PR into `development`, after asking before pushing.
+
 ## The user's decisions and preferences (keep to these)
 
 - **Scope: clock duties only.** Time, alarms, timers, reminders, today's schedule and weather. News was removed in the Deck redesign. **No coding or research features, and no general-assistant creep.** The user removed the design's coding/research routes on purpose.
@@ -38,21 +49,23 @@ cargo test -p smart-clock -- --ignored --nocapture     # live: full assistant lo
 | --- | --- |
 | `crates/clock-core/src/command.rs` | Offline parser + time rules (`parse`, `parse_clock_time`, `parse_date_text`) |
 | `crates/clock-core/src/{model,store,actions}.rs` | Types; SQLite with append-only migrations; `apply` + `Undo` used by every input path |
+| `crates/clock-core/src/spoken.rs` | The Spoken face's words ("TEN", "FORTY-TWO", "AND EIGHTEEN SECONDS") |
 | `crates/ai/src/{lib,openai}.rs` | `Provider` trait; OpenAI-compatible adapter (Ollama `/v1`) with SSE + tool-call assembly |
 | `crates/app/src/main.rs` | Startup, 4 Hz tick, idle, theme, quit, app id |
 | `crates/app/src/leaf.rs`, `leaf_task.rs`, `email.rs` | Nissan Leaf charging estimate from My-Dashboard, alerts, takeover, SMTP email |
 | `crates/app/src/display.rs` | Steam Deck detection, monitor target resolution, `--size`, `--layout` |
-| `crates/app/src/dashboard.rs` | Dashboard columns, command bar, location / ask hooks |
+| `crates/app/src/dashboard.rs` | Dashboard columns, the Deck tabbed panel and its "next" strings, command bar, location / ask hooks |
 | `crates/app/src/ringing.rs`, `sound.rs` | Timer takeover, alarm ringing, Leaf takeover, snooze; synthesized tones via cpal |
 | `crates/app/src/weather.rs` | Open-Meteo fetch, geocoding, cache, panel view, text summary for the model |
 | `crates/app/src/assistant.rs`, `tools.rs` | Answer card + conversations; model loop; tools wired to `actions::apply` |
-| `crates/app/ui/*.slint` | `app` (window, header), `dashboard`, `widgets/leaf-column`, `assistant`, `takeover`, `weather`, `settings`, `state` (globals `Dash`, `Ring`, `Weather`, `Chat`, `Leaf`, `Display`), `theme` |
+| `crates/app/ui/*.slint` | `app` (window, header), `dashboard`, `widgets/leaf-column`, `widgets/clock-faces` (`ClockFace`), `widgets/stroke-digit`, `assistant`, `takeover`, `weather`, `settings`, `state` (globals `Dash`, `Ring`, `Weather`, `Chat`, `Leaf`, `Display`), `theme` |
 | `scripts/install-local.sh`, `data/` | App-menu install, launcher template, icon |
 
 ## Lessons from this session (avoid repeating)
 
 - **Slint:** an element given its own `x`/`y` outside a layout defaults to its parent's **full width**. The header theme button covered the whole tab row and caught every click. Keep controls inside layouts, or set an explicit width.
 - **Slint:** `row` is a built-in property, so name struct properties `item`. Flickable's `viewport-*` is now `content-*`. A component can't refer to `parent` in its own definition. `slint::set_xdg_app_id` must be called **after** `AppWindow::new()` and before `run()`.
+- **Slint:** a wrapped `Text` inside an `if` block in a Flickable's layout can report one line of height, so the end of the page can't be scrolled into view. Give it an explicit width that doesn't come from the Flickable, such as `root.width - …` (Settings → ASSISTANT PRIVACY does this). `fl.width` makes a binding loop.
 - **zbus 6** has no `blocking` module (`inhibit.rs` uses a small tokio runtime on a thread). **reqwest 0.13** needs the `query` feature for `.query()`. In **cpal 0.18**, `SampleRate` is a `u32`. `cargo new` inside a repo once created a nested `.git` in `clock-core`.
 - **`cargo fmt` reformats code before scripted edits run.** Match on the formatted text, or read the file first.
 - **llama3.2:3b:**

@@ -6,7 +6,8 @@ A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **R
 |---|---|
 | Design canvas (all screens, dark + light, clickable) | https://claude.ai/artifact/LBAE37B37bFNrFxicYzqxG |
 | Design handoff doc (decisions, tokens, behavior) | https://claude.ai/artifact/1D8z1npXjRiowFfg6vKsbt |
-| Clock faces handoff (five faces, picker, dashboard and idle sizes) | [docs/HANDOFF_Faces.md](docs/HANDOFF_Faces.md) |
+| Design handoff in the repo (decisions, screens, tokens) | [docs/HANDOFF_Faces.md](docs/HANDOFF_Faces.md) |
+| Clock faces and Steam Deck screens (Tide, Track, Hour First, Spoken; Deck dashboard and Assistant) | [docs/DECK-REDESIGN-AGENT.md](docs/DECK-REDESIGN-AGENT.md) |
 
 > **Setting up a machine?** See [INSTALL.md](INSTALL.md). **Picking up the work?** Start with [HANDOFF.md](HANDOFF.md).
 >
@@ -23,8 +24,8 @@ A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **R
 | Screen | Purpose |
 |---|---|
 | Idle (screensaver) | Huge clock, one info strip, day timeline. No controls. Shown after the idle timeout. |
-| Dashboard | Clock, weather panel (now, next 8 hours, today and tomorrow), day timeline, Timers · Alarms · Reminders · Leaf columns, command bar. Shown on mouse movement. |
-| Assistant | Conversation list, transcript with route labels, LOCAL / CLOUD switch, privacy side panel. |
+| Dashboard | Clock, weather panel (now, next 8 hours, today and tomorrow), day timeline, Timers · Alarms · Reminders · Leaf columns, command bar. Shown on mouse movement. On the Steam Deck: clock and weather on top, one tabbed Timers / Alarms / Reminders panel and a Leaf panel below, no timeline. |
+| Assistant | Conversation list, transcript with route labels, LOCAL / CLOUD switch, privacy side panel. On the Steam Deck: one column with a CHATS list, and the privacy facts in Settings → ASSISTANT PRIVACY. |
 | Settings | 01 AI & Models · 02 Accounts · 03 Appearance · 04 Idle screen · 05 Voice & Mic · 06 Alarm sounds · 07 Startup |
 | Timer takeover | Last 10 seconds of a timer, then TIME'S UP. Overlays everything. |
 | Alarm ringing | Full-screen alarm with SNOOZE / DISMISS, snoozed and dismissed states. Overlays everything. |
@@ -151,7 +152,7 @@ SmartClock/
 │           ├── assistant.slint
 │           ├── settings.slint
 │           ├── takeover.slint  # timer + alarm overlays
-│           ├── widgets/        # Label, DayTimeline, Segmented, Toggle…
+│           ├── widgets/        # Label, DayTimeline, Segmented, Toggle, ClockFace, StrokeDigit…
 │           └── fonts/          # JetBrains Mono, Inter Tight (.ttf + OFL)
 ├── data/
 │   ├── smart-clock.desktop
@@ -215,7 +216,7 @@ These values match the handoff doc exactly. Text colors meet 4.5:1 contrast on t
 | `accent-text` | `#C6F36B` | `#3A520C` | Accent-colored text/icons |
 | `on-accent` | `#0E0E0C` | `#1A1A17` | Text on accent fills |
 
-Type: JetBrains Mono for numerals and labels, Inter Tight for body text. Clock sizes are 480 px (idle), 320 px (dashboard), 400 px (alarm), and 560 px (timer countdown), all weight 300 at 1920×1080. UI dimensions scale with `Theme.u`, calculated from the smaller of the window's width and height ratios to 1920×1080; 1 px hairlines remain crisp. Labels are 13 px uppercase mono with 1.5 px letter spacing (≈0.12em; Slint's `letter-spacing` takes a length). Write label text in uppercase in the source. Shape: 4 px radius, 1 px hairlines, 48 px page padding, 44 px minimum touch target.
+Type: JetBrains Mono for numerals and labels, Inter Tight for body text. The clock faces are drawn in a design box scaled to fit their area (1216×480 on the idle screen, 720×300 on the dashboard; see [docs/DECK-REDESIGN-AGENT.md](docs/DECK-REDESIGN-AGENT.md) §2.4). The alarm time is 400 px and the timer countdown 560 px, weight 300 at 1920×1080. UI dimensions scale with `Theme.u`, calculated from the smaller of the window's width and height ratios to 1920×1080; 1 px hairlines remain crisp. Labels are 13 px uppercase mono with 1.5 px letter spacing (≈0.12em; Slint's `letter-spacing` takes a length). Write label text in uppercase in the source. Shape: 4 px radius, 1 px hairlines, 48 px page padding, 44 px minimum touch target.
 
 > **Fonts:** JetBrains Mono ships as static weights (Light/Regular/Medium/Bold). Inter Tight is the Google Fonts **variable** font (`InterTight.ttf`), covering all weights in one file.
 
@@ -520,7 +521,7 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 - [x] `theme.slint` tokens and fonts; theme toggle saved to settings
 - [x] AppWindow with idle ↔ dashboard switching and a 5-minute idle timeout (section 6)
 - [x] Idle screen: date / time zone / week row, 480 px clock, info strip, day timeline, burn-in drift
-- [x] Clock face picker with Digital, Chronograph, Split-flap, Tape and Dot matrix faces shared by idle and dashboard
+- [x] Clock face picker with Tide (default), Track, Hour First and Spoken faces shared by idle and dashboard (these replaced Digital, Chronograph, Split-flap, Tape and Dot matrix; a saved old face opens on Tide)
 - [x] `--windowed` flag; full screen by default
 - [x] GNOME idle inhibit (section 7)
 

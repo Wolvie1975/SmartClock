@@ -182,11 +182,13 @@ Any text in a fixed-width box must elide (`overflow: elide`) rather than clip or
 ### 3.5 Screensaver on the Deck (1280×800)
 The structure stays the same as on the desk, with the new sizes:
 - 32u page padding. The top row is 32u tall, with the date (label) on the left and the week on the right. Drop the time zone on the Deck to save width.
-- Clock: `clock-idle` is 340. The existing `min(…, room / 3.5)` limit still applies: 1216 / 3.5 = 347, so 340 fits.
+- Clock: `clock-idle` is 340. *(Replaced: the `clock-idle` token is gone; the faces size themselves, see DECK-REDESIGN-AGENT.md §2.4.)* The existing `min(…, room / 3.5)` limit still applies: 1216 / 3.5 = 347, so 340 fits.
 - Below the clock: the hairline, a 16u gap, the info strip (label, 32u tall, elided), a 20u gap, then the day timeline with all nine hour labels. At 24u they fit in 1216u.
 - Drift and night dimming work as they do now.
 
 ### 3.6 Dashboard on the Deck (1280×800)
+
+> **Replaced (2026-12-15)** by [DECK-REDESIGN-AGENT.md](DECK-REDESIGN-AGENT.md) §4: a bigger clock, a slate weather panel, one tabbed panel for Timers / Alarms / Reminders and a separate Leaf panel. News is gone. The text below is kept for history only.
 Four columns don't fit at a readable size: at 24u labels, a 304u column holds about 15 characters a line. On the Deck the dashboard is rearranged. The `Dashboard` component chooses with `if Theme.deck:` and `if !Theme.deck:` blocks, so the desk layout code stays as it is.
 
 | Part (top to bottom) | Deck size | Content |
@@ -215,7 +217,7 @@ Four columns don't fit at a readable size: at 24u labels, a 304u column holds ab
 ### 3.7 Other screens on the Deck
 - **Takeovers** (alarm, timer, and Leaf if built): the same layouts with the Deck tokens. Buttons are at least `touch` (56u) tall. Check that `1:12:34`-style countdowns still fit at `countdown` 340 using the existing fit logic.
 - **Settings:** the Flickable already scrolls. Use the new label column width and type sizes. Segmented buttons wrap to a second line if they don't fit.
-- **Assistant:** the type tokens only. The layout stays the same.
+- **Assistant:** the type tokens only. The layout stays the same. *(Replaced: the Deck Assistant is now one column, see DECK-REDESIGN-AGENT.md §5.3.)*
 
 ---
 
