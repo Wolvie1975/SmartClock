@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
-import { ClockDisplay } from "widgets/clock-faces.slint";
+import { ClockFace } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
 import { TextButton, Toggle, Check } from "widgets/controls.slint";
 import { Dash, TimerRow, AlarmRow, ReminderRow, Leaf } from "state.slint";
@@ -350,18 +350,11 @@ component CommandBar inherits Rectangle {
 // ---------------------------------------------------------------------------
 
 export component Dashboard inherits Rectangle {
-    in property <string> time-hm;
-    in property <string> time-ss;
     in property <string> ampm;
     in property <string> clock-face;
-    in property <string> hour-label;
-    in property <string> minute-label;
-    in property <string> hour-tens;
-    in property <string> hour-ones;
-    in property <string> minute-tens;
-    in property <string> minute-ones;
-    in property <string> previous-minute;
-    in property <string> next-minute;
+    in property <string> spoken-hour;
+    in property <string> spoken-minute;
+    in property <string> spoken-second;
     in property <int> hour;
     in property <int> minute;
     in property <int> second;
@@ -379,9 +372,10 @@ export component Dashboard inherits Rectangle {
     property <length> weather-width: Theme.deck ? 560 * Theme.u : 640 * Theme.u;
     property <length> clock-room:
         (root.width - 2 * root.side-pad) / 2;
-    property <length> dashboard-clock-size:
-        // ClockDisplay's layout width is 3.5 times its size.
-        min(Theme.clock-dashboard, max(0px, root.clock-room / 3.5));
+    // Compact face, 720:300. Desktop: 864×360u. Deck: fits the top row under the date label.
+    property <length> clock-width: max(0px, min(
+        root.clock-room,
+        Theme.deck ? (232 - 16 - 40) * Theme.u * 720 / 300 : 864 * Theme.u));
 
     VerticalLayout {
         padding-left: Theme.page-pad;
@@ -417,27 +411,18 @@ export component Dashboard inherits Rectangle {
                     color: Theme.muted;
                     horizontal-alignment: center;
                 }
-                HorizontalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    ClockDisplay {
-                        face: root.clock-face;
-                        time-hm: root.time-hm;
-                        time-ss: root.time-ss;
-                        ampm: root.ampm;
-                        hour-label: root.hour-label;
-                        minute-label: root.minute-label;
-                        hour-tens: root.hour-tens;
-                        hour-ones: root.hour-ones;
-                        minute-tens: root.minute-tens;
-                        minute-ones: root.minute-ones;
-                        previous-minute: root.previous-minute;
-                        next-minute: root.next-minute;
-                        hour: root.hour;
-                        minute: root.minute;
-                        second: root.second;
-                        size: root.dashboard-clock-size;
-                    }
+                ClockFace {
+                    width: root.clock-width;
+                    height: self.width * 300 / 720;
+                    face: root.clock-face;
+                    compact: true;
+                    hour: root.hour;
+                    minute: root.minute;
+                    second: root.second;
+                    ampm: root.ampm;
+                    spoken-hour: root.spoken-hour;
+                    spoken-minute: root.spoken-minute;
+                    spoken-second: root.spoken-second;
                 }
             }
         }

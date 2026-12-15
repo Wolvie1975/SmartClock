@@ -58,18 +58,11 @@ export component AppWindow inherits Window {
     in-out property <Overlay> overlay: Overlay.none;
 
     // Clock values pushed from Rust every tick
-    in property <string> time-hm: "12:00";
-    in property <string> time-ss: "00";
     in property <string> ampm: "AM";
-    in-out property <string> clock-face: "digital";
-    in property <string> hour-label: "12";
-    in property <string> minute-label: "00";
-    in property <string> hour-tens: "1";
-    in property <string> hour-ones: "2";
-    in property <string> minute-tens: "0";
-    in property <string> minute-ones: "0";
-    in property <string> previous-minute: "59";
-    in property <string> next-minute: "01";
+    in-out property <string> clock-face: "tide";
+    in property <string> spoken-hour: "TWELVE";
+    in property <string> spoken-minute: "O’CLOCK";
+    in property <string> spoken-second: "AND ZERO SECONDS";
     in property <int> clock-hour: 12;
     in property <int> clock-minute: 0;
     in property <int> clock-second: 0;
@@ -122,18 +115,11 @@ export component AppWindow inherits Window {
         pointer-event(e) => { root.activity(); }
 
         if root.screen == Screen.idle: IdleScreen {
-            time-hm: root.time-hm;
-            time-ss: root.time-ss;
             ampm: root.ampm;
             clock-face: root.clock-face;
-            hour-label: root.hour-label;
-            minute-label: root.minute-label;
-            hour-tens: root.hour-tens;
-            hour-ones: root.hour-ones;
-            minute-tens: root.minute-tens;
-            minute-ones: root.minute-ones;
-            previous-minute: root.previous-minute;
-            next-minute: root.next-minute;
+            spoken-hour: root.spoken-hour;
+            spoken-minute: root.spoken-minute;
+            spoken-second: root.spoken-second;
             hour: root.clock-hour;
             minute: root.clock-minute;
             second: root.clock-second;
@@ -209,18 +195,11 @@ export component AppWindow inherits Window {
             }
 
             if root.screen == Screen.dashboard: Dashboard {
-                time-hm: root.time-hm;
-                time-ss: root.time-ss;
                 ampm: root.ampm;
                 clock-face: root.clock-face;
-                hour-label: root.hour-label;
-                minute-label: root.minute-label;
-                hour-tens: root.hour-tens;
-                hour-ones: root.hour-ones;
-                minute-tens: root.minute-tens;
-                minute-ones: root.minute-ones;
-                previous-minute: root.previous-minute;
-                next-minute: root.next-minute;
+                spoken-hour: root.spoken-hour;
+                spoken-minute: root.spoken-minute;
+                spoken-second: root.spoken-second;
                 hour: root.clock-hour;
                 minute: root.clock-minute;
                 second: root.clock-second;
