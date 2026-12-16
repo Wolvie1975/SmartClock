@@ -1,5 +1,7 @@
 # Smart Clock: Steam Deck redesign and new clock faces
 
+> **Alarms were removed on 2026-12-16** and replaced by day countdowns (a DAYS tab and column). Alarm parts of this document are kept for history only; see [DEVELOPMENT.md](../DEVELOPMENT.md) for the current design.
+
 Build spec for Jason's coding agent. Written against `development` at `892ab5d` (v0.3.4). Line numbers are from that commit.
 
 Read [HANDOFF.md](../HANDOFF.md), [LAYOUT-SCALING.md](../LAYOUT-SCALING.md) and [STEAM-DECK-AGENT.md](STEAM-DECK-AGENT.md) first. Their workflow and the `Theme.u` / `Theme.deck` model apply here. Where this file and an older doc disagree, this file wins.

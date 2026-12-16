@@ -39,7 +39,7 @@ To remove the application:
 sudo dnf remove smart-clock
 ```
 
-Uninstalling the RPM removes the binary, desktop entry, and icon. Your user data (alarms, timers, reminders, and settings) in `~/.local/share/smart-clock/` is preserved. To remove user data as well:
+Uninstalling the RPM removes the binary, desktop entry, and icon. Your user data (timers, reminders, countdowns, and settings) in `~/.local/share/smart-clock/` is preserved. To remove user data as well:
 
 ```bash
 rm -rf ~/.local/share/smart-clock/
@@ -49,7 +49,7 @@ rm -rf ~/.local/share/smart-clock/
 
 Run `smart-clock-<version>-setup.exe`. It installs for your user without admin rights (choose "all users" in the first dialog if you want), adds **Smart Clock** and **Smart Clock (in a Window)** to the Start menu, and can add a desktop icon and start the clock at sign-in.
 
-- Data (alarms, reminders, settings) lives in `%APPDATA%\smart-clock\`; API keys and passwords go in Windows Credential Manager. Uninstalling (Settings → Apps) keeps both.
+- Data (timers, reminders, countdowns, settings) lives in `%APPDATA%\smart-clock\`; API keys and passwords go in Windows Credential Manager. Uninstalling (Settings → Apps) keeps both.
 - Google Calendar comes from GNOME Online Accounts, so it is not available on Windows. Google Tasks works.
 - Local AI needs [Ollama for Windows](https://ollama.com/download) running.
 - On a Steam Deck running Windows, Smart Clock opens on the Deck's built-in screen in the Deck layout, as on Linux. `--monitor` takes Windows display names such as `\\.\DISPLAY1`, or `internal`.

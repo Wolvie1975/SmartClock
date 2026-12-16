@@ -4,7 +4,7 @@ Where the project stands at the end of the first build session (2026-11-13), for
 
 ## State in one paragraph
 
-A full-screen Rust + Slint desk clock for a Fedora 45 GNOME/Wayland laptop. The app has timers, alarms and reminders in SQLite, an offline command parser, timer takeover, alarm ringing with snooze, weather, and Google Calendar/Tasks integration. Phase 3 is mostly done: a local assistant on Ollama with tool calls, the command-bar answer card, and the Assistant screen with saved conversations. The app is in the GNOME app menu via `scripts/install-local.sh`. The repo is `https://github.com/Wolvie1975/SmartClock` (branch `development`). Commits after `0b0b6e7` had not been pushed when this file was written.
+A full-screen Rust + Slint desk clock for a Fedora 45 GNOME/Wayland laptop. The app has timers, reminders and day countdowns in SQLite, an offline command parser, timer takeover, weather, and Google Calendar/Tasks integration. Phase 3 is mostly done: a local assistant on Ollama with tool calls, the command-bar answer card, and the Assistant screen with saved conversations. The app is in the GNOME app menu via `scripts/install-local.sh`. The repo is `https://github.com/Wolvie1975/SmartClock` (branch `development`). Commits after `0b0b6e7` had not been pushed when this file was written.
 
 ## Deck redesign and new clock faces (2026-12-15)
 
@@ -12,14 +12,14 @@ Built on branch `feature/clock-refresh` from [docs/DECK-REDESIGN-AGENT.md](docs/
 
 - **Clock faces:** Tide (default), Track, Hour First and Spoken replace all the old faces. A saved old face id is rewritten to `tide` on start.
 - **News is gone:** code, crate, column and cache table (migration 7 drops `news_cache`).
-- **Deck dashboard:** a clock and slate weather row, one tabbed panel for Timers / Alarms / Reminders (the tab is kept in the `dash_tab` setting), and a Leaf panel with an animated battery.
+- **Deck dashboard:** a clock and slate weather row, one tabbed panel for Timers / Days / Reminders (the tab is kept in the `dash_tab` setting), and a Leaf panel with an animated battery.
 - **Deck Assistant:** one column with a CHATS list; privacy facts in Settings → ASSISTANT PRIVACY.
 - **Desktop:** only the clock face, the face picker and the removed News code changed.
 - **Still to do:** Jason's on-screen checks in §7 of the spec, on the Deck itself. Then one PR into `development`, after asking before pushing.
 
 ## The user's decisions and preferences (keep to these)
 
-- **Scope: clock duties only.** Time, alarms, timers, reminders, today's schedule and weather. News was removed in the Deck redesign. **No coding or research features, and no general-assistant creep.** The user removed the design's coding/research routes on purpose.
+- **Scope: clock duties only.** Time, timers, reminders, day countdowns, today's schedule and weather. News was removed in the Deck redesign, and alarms were replaced by day countdowns on 2026-12-16. **No coding or research features, and no general-assistant creep.** The user removed the design's coding/research routes on purpose.
 - **AI routing is cloud-first for now** (user decision, 2026-12-15, while Ollama isn't in use). Clock commands go to the built-in parser (no AI). New conversations and the command-bar answer card go to the cloud provider (Anthropic or Gemini); a conversation switched to LOCAL uses Ollama. Setting `assistant_default_mode` = `local` restores local-first.
 - **Ollama runs in Docker** (container `ollama`, `127.0.0.1:11434`, model `llama3.2:3b`). The laptop is CPU-only (Intel UHD 630, 11 GB RAM, 6 cores), so small models only. Fedora's own `ollama-base` package was also installed and clashed; use `docker exec ollama ollama …`.
 - **Nothing the clock itself needs may depend on Docker.** Storage is embedded SQLite (the user asked about SQL Server and agreed SQLite fits).
@@ -55,7 +55,7 @@ cargo test -p smart-clock -- --ignored --nocapture     # live: full assistant lo
 | `crates/app/src/leaf.rs`, `leaf_task.rs`, `email.rs` | Nissan Leaf charging estimate from My-Dashboard, alerts, takeover, SMTP email |
 | `crates/app/src/display.rs` | Steam Deck detection, monitor target resolution, `--size`, `--layout` |
 | `crates/app/src/dashboard.rs` | Dashboard columns, the Deck tabbed panel and its "next" strings, command bar, location / ask hooks |
-| `crates/app/src/ringing.rs`, `sound.rs` | Timer takeover, alarm ringing, Leaf takeover, snooze; synthesized tones via cpal |
+| `crates/app/src/ringing.rs`, `sound.rs` | Timer takeover and Leaf takeover; synthesized tones via cpal |
 | `crates/app/src/weather.rs` | Open-Meteo fetch, geocoding, cache, panel view, text summary for the model |
 | `crates/app/src/assistant.rs`, `tools.rs` | Answer card + conversations; model loop; tools wired to `actions::apply` |
 | `crates/app/ui/*.slint` | `app` (window, header), `dashboard`, `widgets/leaf-column`, `widgets/clock-faces` (`ClockFace`), `widgets/stroke-digit`, `assistant`, `takeover`, `weather`, `settings`, `state` (globals `Dash`, `Ring`, `Weather`, `Chat`, `Leaf`, `Display`), `theme` |
@@ -78,9 +78,9 @@ cargo test -p smart-clock -- --ignored --nocapture     # live: full assistant lo
 
 ## Known issues and limits
 
-- **Alarms only ring while the app is open.** One found more than 5 minutes late (closed or asleep) is skipped and logged. Phase 6 adds the background scheduler and resume handling.
+- **Timers only ring while the app is open.** Phase 6 adds the background scheduler and resume handling.
 - **There's no Settings screen.** Values live in the `settings` table: `idle_minutes`, `snooze_min` (9), `autostop_min` (10), `ramp` (true), `volume` (80), `ollama_url`, `ollama_model`, `temp_unit`, `wind_unit`, `weather_*`, `theme`, `start_on`.
-- **Not yet confirmed on screen:** the alarm ringing, snooze and dismiss screens, the timer takeover, idle wake on mouse movement, the light theme, and the CLOSE confirm. The user has checked the dashboard, the weather panel and the answer card pop-over.
+- **Not yet confirmed on screen:** the timer takeover, idle wake on mouse movement, the light theme, and the CLOSE confirm. The user has checked the dashboard, the weather panel and the answer card pop-over.
 - **The small model still slips on wording now and then,** for example calling tomorrow's weather "Today". The actions are reliable.
 - **Model-created timers lose their name** ("tea") when the model leaves it out. Typed commands keep names, because the parser handles them.
 - **CLOUD conversations go to Anthropic or Gemini** (`crates/ai/src/anthropic.rs`, `gemini.rs`) when Settings has provider ANTHROPIC or GEMINI and that provider's API key (one key slot); otherwise they send nothing and show a notice. Not yet tried against the live APIs; run `cargo test -p ai live_anthropic -- --ignored --nocapture` with `ANTHROPIC_API_KEY`, or `live_gemini` with `GEMINI_API_KEY`.
@@ -88,12 +88,12 @@ cargo test -p smart-clock -- --ignored --nocapture     # live: full assistant lo
 ## Next steps (in order)
 
 1. **Push to GitHub, after asking the user:** `git push origin development`.
-2. **Run a 10-minute on-screen check with the user:** `tea timer 15s` for the takeover; an alarm 2 minutes ahead, snoozed, then dismissed; `--idle-minutes 0.25` with mouse wake; light mode; CLOSE → CANCEL → CLOSE.
+2. **Run a 10-minute on-screen check with the user:** `tea timer 15s` for the takeover; `countdown test dec 25` then `remove countdown test`; `--idle-minutes 0.25` with mouse wake; light mode; CLOSE → CANCEL → CLOSE.
 3. **Phase 3, rest:**
    - ~~The **Anthropic adapter** in `crates/ai`~~ Done: raw HTTP with streaming, tool use, thinking-block replay, `effort: low` and server-side refusal fallbacks.
    - **Settings → AI & Models:** the Ollama URL and model, plus the cloud provider, model and API key. The key goes in GNOME Keyring via `oo7`, never in SQLite.
    - ~~Then **Gemini**~~ Done: default model `gemini-4-hydrogen`, `thinkingLevel: LOW`, thought signatures replayed.
-4. **A Settings screen** for the values above: idle, alarm sounds, snooze, volume, theme, start screen.
+4. **A Settings screen** for the values above: idle, sounds, volume, theme, start screen.
 5. **Phase 4:** voice (cpal capture, whisper-rs pinned to an exact version, Piper as a separate process); this remains held back.
 6. **Phase 5:** Google Calendar via GOA and Tasks sync for untimed reminders. Gmail is not integrated.
 7. **Phase 6:** the background scheduler as a systemd user service, logind resume and catch-up, and RPM packaging.

@@ -1,5 +1,7 @@
 # Smart Clock: Leaf charging build spec
 
+> **Alarms were removed on 2026-12-16** and replaced by day countdowns (a DAYS tab and column). Alarm parts of this document are kept for history only; see [DEVELOPMENT.md](../DEVELOPMENT.md) for the current design.
+
 Build spec for adding Nissan Leaf charging status to Smart Clock. It ports the Leaf feature from **tvdash** into Smart Clock's Instrument design. Read [HANDOFF.md](../HANDOFF.md) first. Its workflow and Slint lessons apply here.
 
 - **Concept doc:** https://claude.ai/artifact/PNmanvMJ3Dpn548yrXghqu

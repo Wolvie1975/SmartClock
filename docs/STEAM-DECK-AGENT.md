@@ -1,5 +1,7 @@
 # Smart Clock: Steam Deck screen build spec
 
+> **Alarms were removed on 2026-12-16** and replaced by day countdowns (a DAYS tab and column). Alarm parts of this document are kept for history only; see [DEVELOPMENT.md](../DEVELOPMENT.md) for the current design.
+
 Build spec for two Steam Deck changes. Read [HANDOFF.md](../HANDOFF.md) and [LAYOUT-SCALING.md](../LAYOUT-SCALING.md) first: their workflow, Slint lessons and `Theme.u` model apply here. Line numbers below are as of commit `d7676b7` on `development`.
 
 | # | Type | Change |

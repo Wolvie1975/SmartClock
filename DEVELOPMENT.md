@@ -1,6 +1,6 @@
 # Fedora AI Smart Clock — Development Guide
 
-A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **Rust + Slint**. It has timers, alarms, reminders, weather, a day timeline, Google Calendar/Tasks integration, and a multi-provider AI assistant.
+A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **Rust + Slint**. It has timers, reminders, day countdowns, weather, a day timeline, Google Calendar/Tasks integration, and a multi-provider AI assistant.
 
 | Reference | Link |
 |---|---|
@@ -24,13 +24,14 @@ A full-screen desktop clock and dashboard for a Fedora 45 laptop, written in **R
 | Screen | Purpose |
 |---|---|
 | Idle (screensaver) | Huge clock, one info strip, day timeline. No controls. Shown after the idle timeout. |
-| Dashboard | Clock, weather panel (now, next 8 hours, today and tomorrow), day timeline, Timers · Alarms · Reminders · Leaf columns, command bar. Shown on mouse movement. On the Steam Deck: clock and weather on top, one tabbed Timers / Alarms / Reminders panel and a Leaf panel below, no timeline. |
+| Dashboard | Clock, weather panel (now, next 8 hours, today and tomorrow), day timeline, Timers · Days · Reminders · Leaf columns, command bar. Shown on mouse movement. On the Steam Deck: clock and weather on top, one tabbed Timers / Days / Reminders panel and a Leaf panel below, no timeline. |
 | Assistant | Conversation list, transcript with route labels, LOCAL / CLOUD switch, privacy side panel. On the Steam Deck: one column with a CHATS list, and the privacy facts in Settings → ASSISTANT PRIVACY. |
-| Settings | 01 AI & Models · 02 Accounts · 03 Appearance · 04 Idle screen · 05 Voice & Mic · 06 Alarm sounds · 07 Startup |
+| Settings | 01 AI & Models · 02 Accounts · 03 Appearance · 04 Idle screen · 05 Voice & Mic · 06 Startup |
 | Timer takeover | Last 10 seconds of a timer, then TIME'S UP. Overlays everything. |
-| Alarm ringing | Full-screen alarm with SNOOZE / DISMISS, snoozed and dismissed states. Overlays everything. |
 
-Top-level tabs: **DASHBOARD · ASSISTANT · SETTINGS** (there is no Alarms tab; alarms are managed on the dashboard).
+Top-level tabs: **DASHBOARD · ASSISTANT · SETTINGS**. Timers, reminders and day countdowns are managed on the dashboard.
+
+> **Alarms were removed on 2026-12-16** and replaced by day countdowns ("how many days until Christmas"). The `alarms` table stays in the database, unused, so older builds can still open it.
 
 ---
 
@@ -44,13 +45,13 @@ Top-level tabs: **DASHBOARD · ASSISTANT · SETTINGS** (there is no Alarms tab; 
 | Clock format | 12-hour everywhere (AM/PM), including timeline, weather and pickers |
 | Screen model | Idle after timeout (default **5 min**) → dashboard on mouse movement |
 | Second time zone | None |
-| Timers / alarms / reminders | Added and removed directly on the dashboard |
+| Timers / reminders / countdowns | Added and removed directly on the dashboard |
 | Timer finish | Last 10 s take over the whole screen |
 | Reminders ↔ Google | Untimed reminders sync with **Google Tasks**; timed reminders stay local (Tasks API has no time of day) |
 | Google sign-in | GNOME Online Accounts for Calendar; in-app OAuth for Tasks |
 | AI settings | Inside Settings → AI & Models; no separate tab |
 | Weather | Open-Meteo (no API key) |
-| Storage | Embedded SQLite (`rusqlite`, bundled). No database server, so alarms never depend on Docker or a service being up |
+| Storage | Embedded SQLite (`rusqlite`, bundled). No database server, so timers and reminders never depend on Docker or a service being up |
 | Credentials | GNOME Keyring via Secret Service (`oo7`), never in SQLite |
 | Packaging | RPM first, Flatpak later |
 
@@ -136,8 +137,8 @@ A Cargo workspace (at the repo root) keeps the clock logic testable without the 
 SmartClock/
 ├── Cargo.toml                  # workspace
 ├── crates/
-│   ├── clock-core/             # domain logic, no UI: timers, alarms, reminders,
-│   │   └── src/                #   scheduler, command parser, storage (SQLite)
+│   ├── clock-core/             # domain logic, no UI: timers, reminders, countdowns,
+│   │   └── src/                #   command parser, storage (SQLite)
 │   ├── ai/                     # provider trait + adapters (Phase 3)
 │   ├── voice/                  # cpal capture, whisper-rs, Piper bridge (Phase 4)
 │   ├── google/                 # GOA, OAuth, Calendar and Tasks (Phase 5)
@@ -152,7 +153,7 @@ SmartClock/
 │           ├── dashboard.slint
 │           ├── assistant.slint
 │           ├── settings.slint
-│           ├── takeover.slint  # timer + alarm overlays
+│           ├── takeover.slint  # timer + Leaf overlays
 │           ├── widgets/        # Label, DayTimeline, Segmented, Toggle, ClockFace, StrokeDigit…
 │           └── fonts/          # JetBrains Mono, Inter Tight (.ttf + OFL)
 ├── data/
@@ -217,20 +218,20 @@ These values match the handoff doc exactly. Text colors meet 4.5:1 contrast on t
 | `accent-text` | `#C6F36B` | `#3A520C` | Accent-colored text/icons |
 | `on-accent` | `#0E0E0C` | `#1A1A17` | Text on accent fills |
 
-Type: JetBrains Mono for numerals and labels, Inter Tight for body text. The clock faces are drawn in a design box scaled to fit their area (1216×480 on the idle screen, 720×300 on the dashboard; see [docs/DECK-REDESIGN-AGENT.md](docs/DECK-REDESIGN-AGENT.md) §2.4). The alarm time is 400 px and the timer countdown 560 px, weight 300 at 1920×1080. UI dimensions scale with `Theme.u`, calculated from the smaller of the window's width and height ratios to 1920×1080; 1 px hairlines remain crisp. Labels are 13 px uppercase mono with 1.5 px letter spacing (≈0.12em; Slint's `letter-spacing` takes a length). Write label text in uppercase in the source. Shape: 4 px radius, 1 px hairlines, 48 px page padding, 44 px minimum touch target.
+Type: JetBrains Mono for numerals and labels, Inter Tight for body text. The clock faces are drawn in a design box scaled to fit their area (1216×480 on the idle screen, 720×300 on the dashboard; see [docs/DECK-REDESIGN-AGENT.md](docs/DECK-REDESIGN-AGENT.md) §2.4). The timer countdown is 560 px, weight 300 at 1920×1080. UI dimensions scale with `Theme.u`, calculated from the smaller of the window's width and height ratios to 1920×1080; 1 px hairlines remain crisp. Labels are 13 px uppercase mono with 1.5 px letter spacing (≈0.12em; Slint's `letter-spacing` takes a length). Write label text in uppercase in the source. Shape: 4 px radius, 1 px hairlines, 48 px page padding, 44 px minimum touch target.
 
 > **Fonts:** JetBrains Mono ships as static weights (Light/Regular/Medium/Bold). Inter Tight is the Google Fonts **variable** font (`InterTight.ttf`), covering all weights in one file.
 
 ### 6.2 Window and screen switching (`ui/app.slint`)
 
-- `AppWindow` holds `screen` (idle / dashboard / assistant / settings) and `overlay` (none / timer / alarm).
+- `AppWindow` holds `screen` (idle / dashboard / assistant / settings) and `overlay` (none / timer / leaf).
 - `Theme.u` is updated on initialization and resize; the dashboard uses an anchored top row to center the clock and pin Weather 64 units from the right edge. Weather content is width-constrained and clipped to its panel.
 - Rust pushes clock strings, the day progress, the info strip and the burn-in drift every tick.
 - One full-window `TouchArea` raises `activity()` on `changed mouse-x`, `changed mouse-y` and `pointer-event`, so hover alone wakes the idle screen.
 
 ### 6.3 Main loop (`src/main.rs`)
 
-- 4 Hz Slint timer: clock text, day progress, burn-in drift step, idle check (timer and alarm checks join in Phase 2).
+- 4 Hz Slint timer: clock text, day progress, burn-in drift step, idle check, timer and Leaf checks.
 - Idle timeout comes from the `idle_minutes` setting (default 5). `--idle-minutes N` overrides it for one run and accepts fractions (`0.25` = 15 s).
 - The theme toggle flips `Theme.dark` and saves `theme` to the settings table. `start_on = idle` opens on the idle screen.
 - Full screen by default; `--windowed` for development.
@@ -245,13 +246,10 @@ Type: JetBrains Mono for numerals and labels, Inter Tight for body text. The clo
 | Idle | No mouse movement for the idle timeout (default 5 min) | Any mouse movement → Dashboard |
 | Dashboard | Mouse moves, or the app starts (Startup → "Open on") | Idle timeout → Idle |
 | Timer takeover (overlay) | A running, unpaused timer reaches ≤ 10 s; the closest to finishing wins | STOP, DISMISS or +1 MIN → previous state |
-| Alarm ringing (overlay) | An alarm that is on reaches its time; breaks through Idle | SNOOZE → Snoozed; DISMISS → Dismissed; auto-stop after the set time |
 
 **Timer takeover:** a giant countdown, the timer name, and ten blocks that empty once per second, with +1 MIN and STOP. At zero it shows TIME'S UP, pulsing between accent and background once per second (never faster), with +1 MIN, RESTART and DISMISS. It is announced to screen readers and plays the timer sound.
 
-**Alarm ringing:** current time in the accent color, the alarm label, a volume bar that ramps from 20% to 100% over 30 s, and the elapsed ringing time. Buttons are SNOOZE · 9 MIN (the snooze length comes from Settings) and DISMISS. The background alternates bg/panel once per second. Snoozed shows a countdown and "rings again at…". Dismissed shows "Good morning" and DASHBOARD →.
-
-**Missed alarms:** an alarm found more than 5 minutes late (app closed or laptop asleep) is skipped and logged rather than rung. Catch-up after sleep is Phase 6.
+**Day countdowns** don't ring. Each shows its days left on the dashboard (TODAY on the day itself). A yearly countdown moves to next year's date the day after; a one-off countdown is deleted the day after.
 
 **Screen awake:** while the app runs, `inhibit.rs` calls `org.gnome.SessionManager.Inhibit("smart-clock", 0, "Clock display", 8)` (8 = inhibit idle) and keeps the cookie. Dropping the guard calls `Uninhibit`; if the process dies, GNOME drops the inhibit when the D-Bus connection closes.
 
@@ -268,15 +266,15 @@ Database path: `~/.local/share/smart-clock/clock.db` (respects `$XDG_DATA_HOME`)
 Migrations live in `clock-core/src/store.rs` as an append-only list, tracked with `PRAGMA user_version`. Never edit an applied migration; add a new one.
 
 ```sql
-CREATE TABLE alarms (
+CREATE TABLE countdowns (                -- migration 8
   id          INTEGER PRIMARY KEY,
-  time_local  TEXT    NOT NULL,          -- "07:00" (local wall-clock time)
-  days        INTEGER NOT NULL DEFAULT 127, -- bitmask Mon=1 … Sun=64; 0 = one-off
-  label       TEXT    NOT NULL DEFAULT '',
-  enabled     INTEGER NOT NULL DEFAULT 1,
-  sound       TEXT    NOT NULL DEFAULT 'chime',
-  next_fire_utc TEXT                     -- recomputed after each fire/edit/resume
+  name        TEXT    NOT NULL,
+  date        TEXT    NOT NULL,          -- "2026-12-25" (the next or only date)
+  yearly      INTEGER NOT NULL DEFAULT 0,
+  created_utc TEXT    NOT NULL
 );
+
+-- The old `alarms` table is still created by migration 2 but no longer used.
 
 CREATE TABLE reminders (
   id           INTEGER PRIMARY KEY,
@@ -301,8 +299,8 @@ CREATE TABLE timers (                    -- persisted so a crash/restart keeps t
 
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- theme, clock_format, idle_minutes, burn_in, keep_awake, mic_device, whisper_model,
--- language, speak_replies, tts_voice, tts_speed, alarm_sound, timer_sound, volume,
--- ramp, snooze_min, autostop_min, open_at_login, start_on, fullscreen, display,
+-- language, speak_replies, tts_voice, tts_speed, volume,
+-- autostop_min, open_at_login, start_on, fullscreen, display,
 -- run_in_background, catch_up, google_method, tasks_sync …
 
 CREATE TABLE conversations (id INTEGER PRIMARY KEY, title TEXT, created_utc TEXT);
@@ -324,22 +322,24 @@ The dashboard command bar and the assistant both run input through this parser f
 |---|---|
 | `timer 20m`, `timer 90s`, `20 min timer`, `timer 1h 15m` | Start a timer |
 | `tea timer 4m` | Timer named "Tea" |
-| `alarm 7am`, `alarm 6:45 weekdays`, `wake me at 7` | Add an alarm |
+| `countdown christmas dec 25 yearly`, `days until vacation june 3` | Add a day countdown (one-off unless it says yearly) |
+| `remove countdown christmas`, `remove all countdowns` | Remove countdowns |
 | `remind me at 5 to check the mail` | Timed reminder (local) |
 | `remind me to renew car registration` | Untimed reminder (syncs to Google Tasks) |
 | `remind me tomorrow to call the bank` | Dated reminder, no time (syncs) |
 | `cancel tea timer`, `stop all timers` | Remove timers |
 | `location Austin, TX` | Set the weather location (looked up once via Open-Meteo geocoding; handled by the dashboard, not the offline parser, because it needs the network) |
 
-Also understood: `set a 5 minute timer`, `remind me in 20 minutes to …`, `remind me to … tomorrow at 9`, `alarm 7am mon wed fri`, `alarm 5:30am gym weekdays` (label "Gym"), `noon` / `midnight`, `cancel timer` (latest).
+Also understood: `set a 5 minute timer`, `remind me in 20 minutes to …`, `remind me to … tomorrow at 9`, `countdown to the wedding 6/3/2027`, `days till 25th of december every year`, `noon` / `midnight`, `cancel timer` (latest).
 
 ```rust
 // crates/clock-core/src/command.rs
 pub enum Command {
     StartTimer { name: Option<String>, duration: std::time::Duration },
-    AddAlarm   { time: NaiveTime, days: u8, label: Option<String> },   // days: Mon=1 … Sun=64, 0 = one-off
     AddReminder{ text: String, date: Option<NaiveDate>, time: Option<NaiveTime> },
     CancelTimer{ target: TimerTarget },                                // Latest | Named(String) | All
+    AddCountdown   { name: String, date: NaiveDate, yearly: bool },
+    RemoveCountdown{ target: CountdownTarget },                        // Named(String) | All
 }
 
 /// `now` is local wall-clock time (pass `Local::now().naive_local()`), which keeps tests
@@ -350,7 +350,7 @@ pub fn parse(input: &str, now: NaiveDateTime) -> Option<Command>;
 **Time rules** (all covered by tests):
 - An hour with no AM/PM means the next time that o'clock comes round: "at 5" is 5 AM before 5 AM, otherwise 5 PM, otherwise tomorrow 5 AM. "12am" is midnight.
 - On an explicit future date ("tomorrow at 3"), 7–11 → AM; 12 and 1–6 → PM.
-- A repeating alarm ("alarm 6:45 weekdays") reads 4–11 as AM; 12 and 1–3 as PM.
+- A countdown date with no year ("dec 25") means its next occurrence, today included. A past date with a year is refused.
 - `07:00`, `0:30` and 13–23 are 24-hour.
 - "on friday" said on a Friday means next week.
 - Input starting with a question word ("what is a 5 minute timer") is never a timer.
@@ -389,17 +389,17 @@ pub trait Provider: Send + Sync {
 
 ### 10.2 Tools the model can call
 
-`set_timer`, `cancel_timer`, `add_alarm`, `add_reminder`, `list_today` (time, timers, alarms, reminders, weather; calendar in Phase 5), `get_weather`. Each call runs through the same code path as the parser (`actions::apply`) and shows with UNDO.
+`set_timer`, `cancel_timer`, `add_reminder`, `list_today` (time, timers, reminders, day countdowns, weather; calendar in Phase 5), `get_weather`. Each call runs through the same code path as the parser (`actions::apply`) and shows with UNDO.
 
 Lessons from testing with `llama3.2:3b` (see the ignored live tests in `ai` and `smart-clock`):
 - **Arguments arrive loosely** (`"minutes": "5"`), so tools accept numbers as strings, and times and dates as text resolved by the parser's rules.
-- **When every call in a round is a successful action, the app writes the confirmation** ("Alarm set for 6:30 AM on weekdays.") and skips the model's second round. That halves the wait and stops invented details.
+- **When every call in a round is a successful action, the app writes the confirmation** ("Timer set for 5 minutes.") and skips the model's second round. That halves the wait and stops invented details.
 - **Lookups give exact facts** ("rings at 9:01 AM") so the model never has to do time arithmetic, and the system prompt tells it to state only facts from the tools.
 - **A tool call written as JSON text** is run if it names a real tool; otherwise the question is retried with no tools offered.
 
 ### 10.3 Routing and privacy
 
-The assistant is there for the clock's job: time, alarms, timers, reminders, today's schedule and weather. It is not a general coding or research assistant, so there is no routing by task type.
+The assistant is there for the clock's job: time, timers, reminders, day countdowns, today's schedule and weather. It is not a general coding or research assistant, so there is no routing by task type.
 
 | Input | Route |
 |---|---|
@@ -504,8 +504,8 @@ Create a Desktop app OAuth client ID in Google Cloud Console under APIs & Servic
 
 | Concern | Approach |
 |---|---|
-| Alarms keep working when the window is closed | Phase 6: move the scheduler from `clock-core` into a small **systemd user service** (`smart-clock-scheduler.service`). The UI talks to it over D-Bus (`zbus` interface). Until then, closing the window stops alarms; show that in Settings → Startup. |
-| Suspend / resume | Listen for logind `PrepareForSleep(bool)` on the system bus. On resume, recompute `next_fire_utc` and show missed alarms and reminders ("Catch up after sleep"). |
+| Timers keep ringing when the window is closed | Phase 6: move the scheduler from `clock-core` into a small **systemd user service** (`smart-clock-scheduler.service`). The UI talks to it over D-Bus (`zbus` interface). Until then, closing the window stops timers from ringing; the CLOSE confirmation says so. |
+| Suspend / resume | Listen for logind `PrepareForSleep(bool)` on the system bus. On resume, show missed timers and reminders ("Catch up after sleep"). |
 | App menu | `scripts/install-local.sh` installs a release build, the launcher (`data/smart-clock.desktop.in`) and the icon (`data/icons/smart-clock.svg`) for the current user. The window's app id is `smart-clock` to match the launcher. |
 | Open at login | Not wanted for now: the clock is opened manually from the app menu. If it comes back, write `~/.config/autostart/smart-clock.desktop` when a setting is on. |
 | Open on | The Startup setting picks Dashboard or Idle. |
@@ -528,7 +528,7 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 
 **Done when:** the clock runs full screen, goes idle after the timeout, and wakes on mouse movement.
 
-### Phase 2: Timers, alarms, reminders (local)
+### Phase 2: Timers, alarms, reminders (local; alarms later replaced by day countdowns)
 - [x] SQLite schema and repository layer in `clock-core` (section 8); `actions::apply` + UNDO shared by every input path
 - [x] Command parser with tests (section 9)
 - [x] Dashboard: four columns, command bar, day timeline markers
@@ -569,7 +569,7 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 | Item | Notes |
 |---|---|
 | Idle ↔ dashboard transition | Cut or fade. Currently a cut; try a 200 ms fade and decide by feel. |
-| 12-hour time picker in Slint | Needed for alarms and reminders; the browser picker in the prototype doesn't exist in Slint. |
+| 12-hour time picker in Slint | Needed for reminders; the browser picker in the prototype doesn't exist in Slint. |
 | Cloud model | Used only for conversations switched to CLOUD. Defaults to Claude Opus 5.5; changeable in Settings → AI & Models. |
 | Google connection | GOA for Calendar; in-app OAuth for Tasks. |
 | Which Tasks list syncs | The default list for now; maybe a picker later. |

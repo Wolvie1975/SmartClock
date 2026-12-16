@@ -47,8 +47,8 @@ This builds a release copy and adds **Smart Clock** to the GNOME app menu with i
 
 - Open it from the app menu (press Super and type "Smart Clock"). It opens full screen.
 - Right-click its icon for **Open in a Window**.
-- Quit with **CLOSE** at the top right (it asks once, because alarms stop while the clock is closed), or Alt+F4.
-- Remove it with `scripts/install-local.sh --uninstall`. That keeps your alarms, reminders and settings.
+- Quit with **CLOSE** at the top right (it asks once, because timers stop ringing while the clock is closed), or Alt+F4.
+- Remove it with `scripts/install-local.sh --uninstall`. That keeps your timers, reminders, countdowns and settings.
 
 It installs `~/.local/bin/smart-clock`, `~/.local/share/applications/smart-clock.desktop` and the icon in `~/.local/share/icons/hicolor/scalable/apps/`.
 
@@ -80,7 +80,7 @@ The **LIGHT / DARK** button in the top-right corner switches the theme. The app 
 
 The assistant can run conversations through [Ollama](https://ollama.com) on a local model. Ollama runs in a Docker container.
 
-Only the assistant needs Ollama. The clock, timers, alarms, reminders and the command bar all work without it.
+Only the assistant needs Ollama. The clock, timers, reminders, countdowns and the command bar all work without it.
 
 ### 5.1 Start Ollama
 
@@ -154,7 +154,7 @@ LOCAL conversations use the Ollama model on this machine. CLOUD mode is optional
 
 | What | Where |
 | --- | --- |
-| Alarms, timers, reminders, settings and cached weather | `~/.local/share/smart-clock/clock.db` |
+| Timers, reminders, countdowns, settings and cached weather | `~/.local/share/smart-clock/clock.db` |
 | API keys and Google sign-in (later) | GNOME Keyring (open **Passwords and Keys** to see them) |
 | Ollama models | Docker volume `ollama` |
 
@@ -163,12 +163,12 @@ LOCAL conversations use the Ollama model on this machine. CLOUD mode is optional
 | Problem | Fix |
 | --- | --- |
 | *libxkbcommon-x11.so could not be loaded* | `sudo dnf install -y libxkbcommon-x11` |
-| No alarm or timer sound | Check the output device and volume in GNOME Settings → Sound. The app plays through PipeWire's ALSA plugin, which Fedora installs by default (`pipewire-alsa`). |
+| No timer sound | Check the output device and volume in GNOME Settings → Sound. The app plays through PipeWire's ALSA plugin, which Fedora installs by default (`pipewire-alsa`). |
 | Weather says OFFLINE or UNAVAILABLE | No network, or Open-Meteo is unreachable. It retries every 2 minutes and shows the last forecast meanwhile. |
 | Weather says SET A LOCATION | Type `location <your city>` in the command bar. |
 | Assistant can't reach the local model | `docker ps --filter name=ollama` should show it running, and `curl http://127.0.0.1:11434/api/tags` should list the model. |
 | `ollama serve` says *bind: address already in use* | The Docker container is already serving on that port, so nothing is wrong. Don't run `ollama serve` on the host; use `docker exec ollama ollama …`. If Fedora's own package is installed (`rpm -q ollama-base`), remove it with `sudo dnf remove ollama-base` so there's only one Ollama. |
-| An alarm didn't ring | Alarms only ring while the app is open (a background service comes in Phase 6). An alarm found more than 5 minutes late, for example after the laptop slept, is skipped. |
+| A timer didn't ring | Timers only ring while the app is open (a background service comes in Phase 6). |
 
 ## 9. Uninstall
 

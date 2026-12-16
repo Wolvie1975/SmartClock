@@ -1,5 +1,7 @@
 # Fedora AI Smart Clock — Design Handoff
 
+> **Alarms were removed on 2026-12-16** and replaced by day countdowns (a DAYS tab and column). Alarm parts of this document are kept for history only; see [DEVELOPMENT.md](../DEVELOPMENT.md) for the current design.
+
 Updated Nov 13, 2026 · Jason. Faces, News and the Deck screens updated Dec 15, 2026 for the Deck redesign.
 
 | Reference | Link |
