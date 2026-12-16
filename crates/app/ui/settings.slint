@@ -2,7 +2,8 @@ import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { TextButton, Check } from "widgets/controls.slint";
 import { ClockFace } from "widgets/clock-faces.slint";
-import { Chat, Leaf, Display } from "state.slint";
+import { Chat, Leaf, Display, Voice } from "state.slint";
+import { VoiceSettings } from "voice-settings.slint";
 import { Slider } from "std-widgets.slint";
 
 component ClockFaceOption inherits Rectangle {
@@ -743,6 +744,10 @@ export component SettingsScreen inherits Rectangle {
             }
         }
 
+        VoiceSettings {
+            edited => { root.save-status = "UNSAVED CHANGES"; }
+        }
+
         Rectangle {
             border-width: 1px;
             border-color: Theme.line;
@@ -945,6 +950,7 @@ export component SettingsScreen inherits Rectangle {
                         );
                         Leaf.save-settings();
                         Display.save();
+                        Voice.save-settings();
                     }
                 }
             }

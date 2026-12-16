@@ -19,12 +19,15 @@ pub const SPEEDS: [f32; 3] = [0.9, 1.0, 1.2];
 
 pub struct Speaker {
     tts: tts::Tts,
+    /// The system's own voice, for "system default" after another was chosen.
+    default_voice: Option<String>,
 }
 
 impl Speaker {
     pub fn new() -> anyhow::Result<Self> {
         let tts = tts::Tts::default().context("the system speech voice isn't available")?;
-        Ok(Self { tts })
+        let default_voice = tts.voice().ok().flatten().map(|v| v.id());
+        Ok(Self { tts, default_voice })
     }
 
     pub fn voices(&self) -> Vec<VoiceInfo> {
@@ -44,8 +47,15 @@ impl Speaker {
         }
     }
 
-    /// Use the voice with this id; an unknown id keeps the current voice.
+    /// Use the voice with this id (empty: the system default); an unknown id keeps the
+    /// current voice.
     pub fn set_voice(&mut self, id: &str) {
+        let id = match (id.trim(), &self.default_voice) {
+            ("", Some(default)) => default.clone(),
+            ("", None) => return,
+            (id, _) => id.to_string(),
+        };
+        let id = id.as_str();
         let Ok(voices) = self.tts.voices() else {
             return;
         };

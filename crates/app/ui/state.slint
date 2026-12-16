@@ -228,6 +228,9 @@ export global Display {
     callback save();
 }
 
+// A microphone or system voice in Settings: `id` is stored, `name` is shown.
+export struct VoiceOption { id: string, name: string }
+
 // Voice input (push-to-talk). Audio stays on this device: Whisper runs locally and the
 // text lands in the box for review, so it follows the conversation's LOCAL / CLOUD switch.
 export global Voice {
@@ -243,4 +246,26 @@ export global Voice {
     callback press(string);                   // MIC down ("dash", "chat") or SPACE down ("key")
     callback release();                       // MIC or SPACE up
     callback escape() -> bool;                // ESC: stop speaking or cancel; true if it did something
+
+    // Settings → VOICE & MIC. The picks are unsaved until SAVE SETTINGS (save-settings).
+    in property <[VoiceOption]> mics;
+    in property <[VoiceOption]> voices;
+    in-out property <bool> pick-ptt: true;
+    in-out property <string> pick-mic;            // "" = system default
+    in-out property <string> pick-model: "base";  // tiny | base | small | medium
+    in-out property <string> pick-language: "en"; // en | auto
+    in-out property <string> pick-speak: "voice"; // off | voice (spoken requests) | all
+    in-out property <string> pick-voice;          // "" = system default
+    in-out property <string> pick-speed: "1.0";   // 0.9 | 1.0 | 1.2
+    in property <string> model-status;            // "BASE · ENGLISH · DOWNLOADED"
+    in property <bool> model-ready;
+    in property <bool> model-busy;                // downloading
+    in property <float> test-level;               // TEST MIC meter
+    in property <string> mic-status;
+    in property <string> voice-status;            // "" or why the system voice can't speak
+    callback refresh();                           // Settings opened or the model pick changed
+    callback download();
+    callback test-mic();
+    callback test-voice();
+    callback save-settings();
 }
