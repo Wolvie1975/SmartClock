@@ -21,6 +21,7 @@ gtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || :
 """
 
 [dependencies]
+toml = "1"
 ai = { version = "0.1.0", path = "../ai" }
 anyhow = "1.0.104"
 chrono = "0.4.45"

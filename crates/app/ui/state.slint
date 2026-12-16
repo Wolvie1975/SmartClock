@@ -308,3 +308,11 @@ export global Talk {
     callback send(string);
     callback undo();                          // the latest turn
 }
+
+// Values set in the settings file (config.toml) lock their fields in Settings.
+export global ConfigFile {
+    in property <string> path;
+    in property <bool> cloud-key;     // the Gemini key (and so the provider)
+    in property <bool> cloud-model;
+    in property <bool> leaf-url;
+}

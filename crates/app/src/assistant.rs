@@ -307,10 +307,15 @@ impl AssistantController {
     /// it isn't set up. The key lives in the system keyring.
     fn cloud_backend(&self) -> Result<Backend, String> {
         let setting = |k: &str| self.store.get_setting(k).ok().flatten();
-        let provider = setting("cloud_provider")
-            .unwrap_or_else(|| "ANTHROPIC".into())
-            .trim()
-            .to_uppercase();
+        // config.toml wins: a Gemini key there means Gemini, with that key.
+        let file = crate::config::load().cloud;
+        let provider = match file {
+            Some(_) => "GEMINI".into(),
+            None => setting("cloud_provider")
+                .unwrap_or_else(|| "ANTHROPIC".into())
+                .trim()
+                .to_uppercase(),
+        };
         let (default_model, prefix) = match provider.as_str() {
             "ANTHROPIC" => (CLOUD_DEFAULT_MODEL, "claude"),
             "GEMINI" => (ai::gemini::DEFAULT_MODEL, "gemini"),
@@ -324,7 +329,9 @@ impl AssistantController {
         };
         // A model left over from the other provider (e.g. a Claude model with
         // GEMINI) would only fail, so it falls back to this provider's default.
-        let model = setting("cloud_model")
+        let file_model = file.as_ref().and_then(|g| g.model.clone());
+        let model = file_model
+            .or_else(|| setting("cloud_model"))
             .map(|m| m.trim().to_string())
             .filter(|m| {
                 m.to_lowercase()
@@ -332,7 +339,10 @@ impl AssistantController {
                     .starts_with(prefix)
             })
             .unwrap_or_else(|| default_model.into());
-        let key = match secrets::get_blocking("cloud-api-key") {
+        let key = match file
+            .map(|g| Ok(Some(g.key)))
+            .unwrap_or_else(|| secrets::get_blocking("cloud-api-key"))
+        {
             Ok(Some(k)) if !k.trim().is_empty() => k.trim().to_string(),
             Ok(_) => return Err(CLOUD_NOT_SET_UP.into()),
             Err(e) => {

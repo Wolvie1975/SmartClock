@@ -5572,6 +5572,7 @@ dependencies = [
  "slint",
  "slint-build",
  "tokio",
+ "toml",
  "tracing",
  "tracing-subscriber",
  "voice",

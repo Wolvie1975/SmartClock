@@ -61,7 +61,11 @@ impl LeafController {
         let client = Client::builder().build()?;
         let (tx, rx) = mpsc::channel();
 
-        let url = store.get_setting("leaf_url")?.unwrap_or_default();
+        // config.toml wins over the saved link.
+        let url = match crate::config::load().leaf_url {
+            Some(url) => url,
+            None => store.get_setting("leaf_url")?.unwrap_or_default(),
+        };
         let smtp_host = store
             .get_setting("smtp_host")?
             .filter(|s| !s.is_empty())
@@ -196,6 +200,8 @@ impl LeafController {
             .trim()
             .trim_end_matches('/')
             .to_string();
+        // A link from config.toml stays there: don't save a copy.
+        let from_file = crate::config::load().leaf_url.is_some();
         let host = g.get_smtp_host().as_str().trim().to_string();
         let user = g.get_smtp_user().as_str().trim().to_string();
         let password = g.get_smtp_password().to_string();
@@ -215,6 +221,9 @@ impl LeafController {
                 if alerts_enabled { "true" } else { "false" },
             ),
         ] {
+            if from_file && k == "leaf_url" {
+                continue;
+            }
             if let Err(e) = self.store.set_setting(k, v) {
                 tracing::warn!(setting = k, "saving Leaf setting failed: {e}");
             }

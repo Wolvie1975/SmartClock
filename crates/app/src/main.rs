@@ -11,6 +11,7 @@ use std::{
 };
 
 mod assistant;
+mod config;
 mod dashboard;
 mod display;
 mod email;
@@ -155,12 +156,38 @@ fn main() -> anyhow::Result<()> {
     let local_model = store
         .get_setting("ollama_model")?
         .unwrap_or_else(|| DEFAULT_OLLAMA_MODEL.to_string());
+    // config.toml values win over Settings, and lock those fields there.
+    config::write_template();
+    let file_config = config::load();
+    {
+        let c = ui.global::<ConfigFile>();
+        c.set_path(config::path().display().to_string().into());
+        c.set_cloud_key(file_config.cloud.is_some());
+        c.set_cloud_model(
+            file_config
+                .cloud
+                .as_ref()
+                .is_some_and(|g| g.model.is_some()),
+        );
+        c.set_leaf_url(file_config.leaf_url.is_some());
+    }
     let cloud_provider = store
         .get_setting("cloud_provider")?
         .unwrap_or_else(|| DEFAULT_CLOUD_PROVIDER.to_string());
     let cloud_model = store
         .get_setting("cloud_model")?
         .unwrap_or_else(|| DEFAULT_CLOUD_MODEL.to_string());
+    let cloud_provider = match file_config.cloud {
+        Some(_) => "GEMINI".to_string(),
+        None => cloud_provider,
+    };
+    let cloud_model = match &file_config.cloud {
+        Some(g) => g
+            .model
+            .clone()
+            .unwrap_or_else(|| ai::gemini::DEFAULT_MODEL.to_string()),
+        None => cloud_model,
+    };
     let legacy_api_key = store.get_setting("cloud_api_key")?;
     let keyring_api_key = secrets::get_blocking("cloud-api-key");
     let api_key = match keyring_api_key {
@@ -192,7 +219,13 @@ fn main() -> anyhow::Result<()> {
     ui.set_ai_cloud_model(cloud_model.clone().into());
     ui.set_ai_api_key(api_key.clone().into());
     ui.set_ai_local_status(ui.global::<Chat>().get_local_status());
-    let initial_cloud_status = cloud_status(&cloud_provider, &api_key);
+    let initial_cloud_status = cloud_status(
+        &cloud_provider,
+        file_config
+            .cloud
+            .as_ref()
+            .map_or(api_key.as_str(), |g| g.key.as_str()),
+    );
     ui.global::<Chat>()
         .set_cloud_status(initial_cloud_status.into());
     ui.set_ai_cloud_status(initial_cloud_status.into());
@@ -212,6 +245,7 @@ fn main() -> anyhow::Result<()> {
     });
     ui.on_save_settings({
         let weak = ui.as_weak();
+        let file_key = file_config.cloud.as_ref().map(|g| g.key.clone());
         let store = store.clone();
         let google = google.clone();
         move |local_url: slint::SharedString,
@@ -272,16 +306,18 @@ fn main() -> anyhow::Result<()> {
                     save_succeeded = false;
                 }
             }
-            let key_saved = match secrets::set_blocking(
-                "cloud-api-key",
-                (!api_key.is_empty()).then_some(api_key),
-            ) {
-                Ok(()) => true,
-                Err(e) => {
-                    tracing::warn!("saving cloud API key to the system keyring failed: {e:#}");
-                    false
-                }
-            };
+            // A key from config.toml stays there; the keyring isn't touched.
+            let key_saved = file_key.is_some()
+                || match secrets::set_blocking(
+                    "cloud-api-key",
+                    (!api_key.is_empty()).then_some(api_key),
+                ) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        tracing::warn!("saving cloud API key to the system keyring failed: {e:#}");
+                        false
+                    }
+                };
             if !key_saved {
                 save_succeeded = false;
             }
@@ -298,7 +334,7 @@ fn main() -> anyhow::Result<()> {
                 chat.set_local_model(local_model.into());
                 chat.set_local_address(local_url.into());
                 let status = if key_saved {
-                    cloud_status(&cloud_provider, api_key)
+                    cloud_status(&cloud_provider, file_key.as_deref().unwrap_or(api_key))
                 } else {
                     "NOT SET UP"
                 };

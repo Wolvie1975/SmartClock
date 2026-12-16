@@ -2,7 +2,7 @@ import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { TextButton, Check } from "widgets/controls.slint";
 import { ClockFace } from "widgets/clock-faces.slint";
-import { Chat, Leaf, Display, Voice } from "state.slint";
+import { Chat, Leaf, Display, Voice, ConfigFile } from "state.slint";
 import { VoiceSettings } from "voice-settings.slint";
 import { Slider } from "std-widgets.slint";
 
@@ -365,6 +365,7 @@ export component SettingsScreen inherits Rectangle {
                             x: 8 * Theme.u;
                             width: parent.width - 16 * Theme.u;
                             vertical-alignment: center;
+                            read-only: ConfigFile.leaf-url;
                             text: Leaf.url;
                             edited => {
                                 Leaf.url = self.text;
@@ -373,6 +374,10 @@ export component SettingsScreen inherits Rectangle {
                             color: Theme.text;
                         }
                     }
+                }
+                if ConfigFile.leaf-url: Label {
+                    text: "SET IN " + ConfigFile.path;
+                    wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
@@ -667,6 +672,7 @@ export component SettingsScreen inherits Rectangle {
                             x: 8 * Theme.u;
                             width: parent.width - 16 * Theme.u;
                             vertical-alignment: center;
+                            read-only: ConfigFile.cloud-key;
                             text: root.cloud-provider;
                             edited => {
                                 root.cloud-provider = self.text;
@@ -693,6 +699,7 @@ export component SettingsScreen inherits Rectangle {
                             x: 8 * Theme.u;
                             width: parent.width - 16 * Theme.u;
                             vertical-alignment: center;
+                            read-only: ConfigFile.cloud-model;
                             text: root.cloud-model;
                             edited => {
                                 root.cloud-model = self.text;
@@ -715,7 +722,15 @@ export component SettingsScreen inherits Rectangle {
                         border-width: 1px;
                         border-color: Theme.line;
                         border-radius: 4 * Theme.u;
-                        TextInput {
+                        if ConfigFile.cloud-key: Label {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            text: "SET IN CONFIG.TOML";
+                            color: Theme.accent-text;
+                        }
+                        if !ConfigFile.cloud-key: TextInput {
                             x: 8 * Theme.u;
                             width: parent.width - 16 * Theme.u;
                             vertical-alignment: center;
@@ -740,6 +755,10 @@ export component SettingsScreen inherits Rectangle {
                         text: root.cloud-status;
                         color: Theme.accent-text;
                     }
+                }
+                if ConfigFile.cloud-key || ConfigFile.cloud-model: Label {
+                    text: "LOCKED FIELDS COME FROM " + ConfigFile.path;
+                    wrap: word-wrap;
                 }
             }
         }
