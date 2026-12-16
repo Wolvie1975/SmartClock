@@ -54,7 +54,13 @@ Run `smart-clock-<version>-setup.exe`. It installs for your user without admin r
 - Local AI needs [Ollama for Windows](https://ollama.com/download) running.
 - On a Steam Deck running Windows, Smart Clock opens on the Deck's built-in screen in the Deck layout, as on Linux. `--monitor` takes Windows display names such as `\\.\DISPLAY1`, or `internal`.
 
-To build a new installer (needs Rust and Inno Setup 6: `winget install JRSoftware.InnoSetup`), from the repository root in PowerShell:
+To build a new installer, from the repository root in PowerShell. It needs Rust, Inno Setup 6, and (for voice) Visual Studio 2022 Build Tools with "Desktop development with C++", CMake and LLVM:
+
+```powershell
+winget install JRSoftware.InnoSetup Kitware.CMake LLVM.LLVM
+```
+
+These are only needed on the machine that builds the installer; the app itself needs none of them. For everyday `cargo` builds, run `. .\scripts\windows-build-env.ps1` once per terminal first.
 
 ```powershell
 .\scripts\build-windows-installer.ps1

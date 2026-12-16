@@ -74,7 +74,7 @@ sudo dnf install -y \
   gcc gcc-c++ clang clang-devel cmake pkgconf-pkg-config git \
   fontconfig-devel freetype-devel \
   libxkbcommon-devel libxkbcommon-x11-devel libxkbcommon-x11 wayland-devel libxcb-devel \
-  alsa-lib-devel
+  alsa-lib-devel speech-dispatcher-devel
 ```
 
 | Package(s) | Needed by |
@@ -82,6 +82,7 @@ sudo dnf install -y \
 | `fontconfig-devel`, `freetype-devel`, `libxkbcommon-*`, `wayland-devel`, `libxcb-devel` | Slint's windowing and text rendering |
 | `alsa-lib-devel` | `cpal` audio (reaches PipeWire through the ALSA plugin, installed by default on Fedora) |
 | `clang`, `clang-devel`, `cmake` | `whisper-rs` builds whisper.cpp and runs bindgen |
+| `speech-dispatcher-devel` | Spoken replies (`tts` crate). The `speech-dispatcher` service itself is installed by default on Fedora |
 | `sqlite` (optional) | Only for the `sqlite3` CLI to inspect `clock.db`; the app bundles SQLite |
 
 > **Note:** `libxkbcommon-x11` is needed at runtime even under Wayland when the X11 fallback is probed; without it Slint panics with *"libxkbcommon-x11.so could not be loaded"*.
