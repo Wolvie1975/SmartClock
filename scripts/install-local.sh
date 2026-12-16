@@ -19,7 +19,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "$BIN" "$ICON" "$DESKTOP"
   refresh
   echo "Removed Smart Clock from the app menu."
-  echo "Your alarms, timers, reminders and settings are still in ~/.local/share/smart-clock/."
+  echo "Your timers, reminders, countdowns and settings are still in ~/.local/share/smart-clock/."
   exit 0
 fi
 
