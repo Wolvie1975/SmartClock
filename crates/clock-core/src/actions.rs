@@ -3,18 +3,18 @@
 //! The command bar, the assistant's tool calls (Phase 3) and voice (Phase 4) all go
 //! through [`apply`], so every path behaves the same and can be undone the same way.
 
-use crate::command::{Command, TimerTarget};
-use crate::model::{days_label, duration_label, time12, Alarm, Reminder, Timer};
+use crate::command::{Command, CountdownTarget, TimerTarget};
+use crate::model::{days_left_label, duration_label, time12, Countdown, Reminder, Timer};
 use crate::store::{Result, Store};
 use chrono::{DateTime, NaiveDateTime, Utc};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Undo {
     DeleteTimer(i64),
-    DeleteAlarm(i64),
+    DeleteCountdown(i64),
     DeleteReminder(i64),
     RestoreTimers(Vec<Timer>),
-    RestoreAlarm(Alarm),
+    RestoreCountdowns(Vec<Countdown>),
     RestoreReminder(Reminder),
 }
 
@@ -42,26 +42,61 @@ pub fn apply(
         Command::StartTimer { name, duration } => {
             let name = name.unwrap_or_else(|| duration_label(duration));
             let t = store.add_timer(&name, duration, now_utc)?;
+            let length = duration_label(duration);
+            let name = t.name.to_uppercase();
+            // An unnamed timer is named after its length: don't say it twice.
+            let summary = if name == length {
+                format!("TIMER · {length}")
+            } else {
+                format!("TIMER · {name} · {length}")
+            };
+            Applied::new(summary, Some(Undo::DeleteTimer(t.id)))
+        }
+        Command::AddCountdown { name, date, yearly } => {
+            let today = now_local.date();
+            if date < today {
+                return Ok(Applied::new("THAT DAY HAS ALREADY PASSED".into(), None));
+            }
+            let c = store.add_countdown(&name, date, yearly, now_utc)?;
+            let left = c.days_left(today).map(days_left_label).unwrap_or_default();
+            let every = if yearly { "YEARLY" } else { "ONCE" };
             Applied::new(
-                format!(
-                    "TIMER · {} · {}",
-                    t.name.to_uppercase(),
-                    duration_label(duration)
-                ),
-                Some(Undo::DeleteTimer(t.id)),
+                format!("COUNTDOWN · {} · {left} · {every}", name.to_uppercase()),
+                Some(Undo::DeleteCountdown(c.id)),
             )
         }
-        Command::AddAlarm { time, days, label } => {
-            let a = store.add_alarm(time, days, label.as_deref().unwrap_or(""), now_local)?;
-            let label = if a.label.is_empty() {
-                String::new()
-            } else {
-                format!(" · {}", a.label.to_uppercase())
+        Command::RemoveCountdown { target } => {
+            let all = store.countdowns()?;
+            let chosen: Vec<&Countdown> = match &target {
+                CountdownTarget::All => all.iter().collect(),
+                CountdownTarget::Named(n) => {
+                    let n = n.to_lowercase();
+                    let exact: Vec<_> = all.iter().filter(|c| c.name.to_lowercase() == n).collect();
+                    if exact.is_empty() {
+                        all.iter()
+                            .filter(|c| c.name.to_lowercase().contains(&n))
+                            .collect()
+                    } else {
+                        exact
+                    }
+                }
             };
-            Applied::new(
-                format!("ALARM · {} · {}{label}", time12(time), days_label(days)),
-                Some(Undo::DeleteAlarm(a.id)),
-            )
+            if chosen.is_empty() {
+                let what = match target {
+                    CountdownTarget::Named(n) => format!("NO COUNTDOWN NAMED {}", n.to_uppercase()),
+                    CountdownTarget::All => "NO COUNTDOWNS".into(),
+                };
+                return Ok(Applied::new(what, None));
+            }
+            let mut removed = Vec::new();
+            for c in chosen {
+                removed.extend(store.delete_countdown(c.id)?);
+            }
+            let summary = match removed.as_slice() {
+                [one] => format!("REMOVED · {}", one.name.to_uppercase()),
+                many => format!("REMOVED · {} COUNTDOWNS", many.len()),
+            };
+            Applied::new(summary, Some(Undo::RestoreCountdowns(removed)))
         }
         Command::AddReminder { text, date, time } => {
             let r = store.add_reminder(&text, date, time, now_utc)?;
@@ -119,10 +154,10 @@ pub fn apply(
 pub fn undo(store: &Store, undo: &Undo) -> Result<()> {
     match undo {
         Undo::DeleteTimer(id) => drop(store.delete_timer(*id)?),
-        Undo::DeleteAlarm(id) => drop(store.delete_alarm(*id)?),
+        Undo::DeleteCountdown(id) => drop(store.delete_countdown(*id)?),
         Undo::DeleteReminder(id) => drop(store.delete_reminder(*id)?),
         Undo::RestoreTimers(ts) => ts.iter().try_for_each(|t| store.restore_timer(t))?,
-        Undo::RestoreAlarm(a) => store.restore_alarm(a)?,
+        Undo::RestoreCountdowns(cs) => cs.iter().try_for_each(|c| store.restore_countdown(c))?,
         Undo::RestoreReminder(r) => store.restore_reminder(r)?,
     }
     Ok(())
@@ -170,7 +205,7 @@ mod tests {
 
         let b = run(&s, "timer 20m");
         assert_eq!(s.timers().unwrap()[0].name, "20 MIN");
-        assert_eq!(b.summary, "TIMER · 20 MIN · 20 MIN");
+        assert_eq!(b.summary, "TIMER · 20 MIN");
     }
 
     #[test]
@@ -200,16 +235,35 @@ mod tests {
     }
 
     #[test]
-    fn alarm_and_reminder_summaries() {
+    fn countdown_add_remove_and_undo() {
         let s = Store::open_in_memory().unwrap();
+        // Now is Friday 13 November 2026.
+        let a = run(&s, "countdown christmas dec 25 yearly");
+        assert_eq!(a.summary, "COUNTDOWN · CHRISTMAS · 42 DAYS · YEARLY");
         assert_eq!(
-            run(&s, "alarm 6:45 weekdays").summary,
-            "ALARM · 6:45 AM · WEEKDAYS"
+            run(&s, "countdown payday nov 14").summary,
+            "COUNTDOWN · PAYDAY · TOMORROW · ONCE"
         );
         assert_eq!(
-            run(&s, "alarm 5:30am gym mon wed").summary,
-            "ALARM · 5:30 AM · MON WED · GYM"
+            run(&s, "countdown party 2026-01-01").summary,
+            "THAT DAY HAS ALREADY PASSED"
         );
+        let r = run(&s, "remove countdown christmas");
+        assert_eq!(r.summary, "REMOVED · CHRISTMAS");
+        assert_eq!(s.countdowns().unwrap().len(), 1);
+        undo(&s, r.undo.as_ref().unwrap()).unwrap();
+        assert_eq!(s.countdowns().unwrap().len(), 2);
+        undo(&s, a.undo.as_ref().unwrap()).unwrap();
+        assert_eq!(s.countdowns().unwrap()[0].name, "Payday");
+        assert_eq!(
+            run(&s, "remove countdown easter").summary,
+            "NO COUNTDOWN NAMED EASTER"
+        );
+    }
+
+    #[test]
+    fn reminder_summaries() {
+        let s = Store::open_in_memory().unwrap();
         assert_eq!(
             run(&s, "remind me at 5 to check the mail").summary,
             "REMINDER · CHECK THE MAIL · TODAY 5:00 PM"

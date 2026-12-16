@@ -2,7 +2,7 @@
 
 This guide covers a fresh deployment to a Fedora Workstation machine running GNOME. It builds Smart Clock on the destination so the binary links against that machine's libraries.
 
-For the full system-package list and Rust setup, see [INSTALL.md](INSTALL.md). The app is installed per user, does not start at login, and alarms ring only while the app is running.
+For the full system-package list and Rust setup, see [INSTALL.md](INSTALL.md). The app is installed per user, does not start at login, and timers ring only while the app is running.
 Internet is needed for the initial build and model download; weather and optional Google services also need network access.
 
 ## 1. Transfer the source
@@ -90,7 +90,7 @@ sudo docker ps --filter name=ollama
 
 ## 6. Moving existing clock data
 
-Smart Clock stores alarms, timers, reminders, and preferences in `~/.local/share/smart-clock/clock.db`. If you want to carry that data over, close Smart Clock on both machines, then copy the `smart-clock` data directory to the same location for the destination user. Back up the destination directory first if it already contains data.
+Smart Clock stores timers, reminders, day countdowns, and preferences in `~/.local/share/smart-clock/clock.db`. If you want to carry that data over, close Smart Clock on both machines, then copy the `smart-clock` data directory to the same location for the destination user. Back up the destination directory first if it already contains data.
 
 Google refresh tokens and cloud API keys are stored in GNOME Keyring, not in the database. They are not transferred with the database; reconnect Google and re-enter any cloud credentials on the destination. The Ollama model is separate from the clock database and can be downloaded again using section 3.
 
@@ -102,4 +102,4 @@ Google refresh tokens and cloud API keys are stored in GNOME Keyring, not in the
 | Model is missing | `sudo docker exec ollama ollama pull llama3.2:3b` |
 | Port 11434 is already in use | Stop any other Ollama service/container using that port. Do not start a second host `ollama serve`. |
 | App fails to launch due to a missing library | Recheck the Fedora packages in [INSTALL.md](INSTALL.md) section 1. |
-| Alarms do not ring after closing the app | Expected currently: alarms ring only while Smart Clock is open. |
+| Timers do not ring after closing the app | Expected currently: timers ring only while Smart Clock is open. |

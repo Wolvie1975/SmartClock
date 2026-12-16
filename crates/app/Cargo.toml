@@ -1,7 +1,7 @@
 [package]
 name = "smart-clock"
-version = "0.4.0"
-description = "Full-screen smart clock with alarms, timers, reminders, weather, and an AI assistant"
+version = "0.5.0"
+description = "Full-screen smart clock with timers, reminders, day countdowns, weather, and an AI assistant"
 edition.workspace = true
 license.workspace = true
 
@@ -21,6 +21,7 @@ gtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || :
 """
 
 [dependencies]
+toml = "1"
 ai = { version = "0.1.0", path = "../ai" }
 anyhow = "1.0.104"
 chrono = "0.4.45"
@@ -36,6 +37,7 @@ slint = { version = "1.18.1", features = ["unstable-winit-030"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+voice = { version = "0.1.0", path = "../voice" }
 
 # Linux: system keyring (Secret Service) and D-Bus (idle inhibit, GNOME Online Accounts).
 [target.'cfg(target_os = "linux")'.dependencies]

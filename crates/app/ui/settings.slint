@@ -2,7 +2,8 @@ import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { TextButton, Check } from "widgets/controls.slint";
 import { ClockFace } from "widgets/clock-faces.slint";
-import { Chat, Leaf, Display } from "state.slint";
+import { Chat, Leaf, Display, Voice, ConfigFile } from "state.slint";
+import { VoiceSettings } from "voice-settings.slint";
 import { Slider } from "std-widgets.slint";
 
 component ClockFaceOption inherits Rectangle {
@@ -364,6 +365,7 @@ export component SettingsScreen inherits Rectangle {
                             x: 8 * Theme.u;
                             width: parent.width - 16 * Theme.u;
                             vertical-alignment: center;
+                            read-only: ConfigFile.leaf-url;
                             text: Leaf.url;
                             edited => {
                                 Leaf.url = self.text;
@@ -372,6 +374,10 @@ export component SettingsScreen inherits Rectangle {
                             color: Theme.text;
                         }
                     }
+                }
+                if ConfigFile.leaf-url: Label {
+                    text: "SET IN " + ConfigFile.path;
+                    wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: 12 * Theme.u;
@@ -666,6 +672,7 @@ export component SettingsScreen inherits Rectangle {
                             x: 8 * Theme.u;
                             width: parent.width - 16 * Theme.u;
                             vertical-alignment: center;
+                            read-only: ConfigFile.cloud-key;
                             text: root.cloud-provider;
                             edited => {
                                 root.cloud-provider = self.text;
@@ -692,6 +699,7 @@ export component SettingsScreen inherits Rectangle {
                             x: 8 * Theme.u;
                             width: parent.width - 16 * Theme.u;
                             vertical-alignment: center;
+                            read-only: ConfigFile.cloud-model;
                             text: root.cloud-model;
                             edited => {
                                 root.cloud-model = self.text;
@@ -714,7 +722,15 @@ export component SettingsScreen inherits Rectangle {
                         border-width: 1px;
                         border-color: Theme.line;
                         border-radius: 4 * Theme.u;
-                        TextInput {
+                        if ConfigFile.cloud-key: Label {
+                            x: 8 * Theme.u;
+                            width: parent.width - 16 * Theme.u;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            text: "SET IN CONFIG.TOML";
+                            color: Theme.accent-text;
+                        }
+                        if !ConfigFile.cloud-key: TextInput {
                             x: 8 * Theme.u;
                             width: parent.width - 16 * Theme.u;
                             vertical-alignment: center;
@@ -740,7 +756,15 @@ export component SettingsScreen inherits Rectangle {
                         color: Theme.accent-text;
                     }
                 }
+                if ConfigFile.cloud-key || ConfigFile.cloud-model: Label {
+                    text: "LOCKED FIELDS COME FROM " + ConfigFile.path;
+                    wrap: word-wrap;
+                }
             }
+        }
+
+        VoiceSettings {
+            edited => { root.save-status = "UNSAVED CHANGES"; }
         }
 
         Rectangle {
@@ -895,7 +919,7 @@ export component SettingsScreen inherits Rectangle {
                         // An explicit width: inside the `if`, a wrapped text otherwise reports one
                         // line to the Flickable and the SAVE row can't be scrolled into view.
                         width: root.width - 2 * Theme.page-pad - 40 * Theme.u;
-                        text: "Every conversation starts on LOCAL and is answered by the model on this device. Nothing leaves the device unless you switch a conversation to CLOUD, and cloud replies are labelled. Clock commands are handled without any AI.";
+                        text: "New conversations and quick answers start on CLOUD and are sent to the cloud provider set above. Switch a conversation to LOCAL to keep it on this device. Cloud replies are labelled, and clock commands are handled without any AI.";
                         font-family: Theme.sans;
                         font-size: Theme.small(15);
                         color: Theme.muted;
@@ -945,6 +969,7 @@ export component SettingsScreen inherits Rectangle {
                         );
                         Leaf.save-settings();
                         Display.save();
+                        Voice.save-settings();
                     }
                 }
             }

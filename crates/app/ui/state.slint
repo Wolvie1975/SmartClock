@@ -10,13 +10,13 @@ export struct TimerRow {
     finished: bool,
 }
 
-export struct AlarmRow {
+export struct CountdownRow {
     id: int,
-    time: string,        // "7:00"
-    ampm: string,        // "AM"
-    days: string,        // "WEEKDAYS"
-    label: string,
-    enabled: bool,
+    name: string,
+    date: string,        // "FRI 25 DEC"
+    left: string,        // "9", or "TODAY"
+    unit: string,        // "DAYS", "DAY", or "" on the day
+    repeat: string,      // "YEARLY" or "ONCE"
 }
 
 export struct ReminderRow {
@@ -29,9 +29,7 @@ export struct ReminderRow {
 
 export struct Marker {
     pos: float,          // fraction of the day
-    kind: int,           // 0 alarm, 1 reminder, 2 timer, 3 calendar event
-    label: string,       // alarms: "7:00 AM" caption above the bar
-    later: bool,         // alarms: next fires tomorrow (its time today has passed)
+    kind: int,           // 1 reminder, 2 timer, 3 calendar event
 }
 
 export struct CalendarEventRow {
@@ -50,15 +48,15 @@ export global Google {
 
 export global Dash {
     in property <[TimerRow]> timers;
-    in property <[AlarmRow]> alarms;
+    in property <[CountdownRow]> countdowns;
     in property <[ReminderRow]> reminders;
     in property <[Marker]> markers;
     in property <string> open-reminders: "0";
 
     // Deck tab bar (docs/DECK-REDESIGN-AGENT.md §4.3)
-    in property <string> tab: "timers";          // timers | alarms | reminders
+    in property <string> tab: "timers";          // timers | days | reminders
     in property <string> next-timer: "NONE";      // "4:12", "PAUSED", "NONE"
-    in property <string> next-alarm: "NONE";      // "6:30 AM", "WED 6:30 AM", "ALL OFF"
+    in property <string> next-countdown: "NONE";  // "9 DAYS", "TODAY", "NONE"
     in property <string> next-reminder: "NONE";   // "5:00 PM", "OVERDUE", "NO DATE"
     callback tab-chosen(string);                  // the user tapped a tab
 
@@ -73,8 +71,7 @@ export global Dash {
     callback activity();
     callback timer-pause-toggle(int);
     callback timer-remove(int);
-    callback alarm-toggle(int);
-    callback alarm-remove(int);
+    callback countdown-remove(int);
     callback reminder-toggle(int);
     callback reminder-remove(int);
 
@@ -90,9 +87,7 @@ export global Dash {
     callback answer-undo();
 }
 
-// Timer takeover + alarm ringing overlays.
-export enum AlarmPhase { ringing, snoozed, dismissed }
-
+// Timer takeover overlay.
 export global Ring {
     // Timer takeover
     in property <string> timer-name;
@@ -100,29 +95,13 @@ export global Ring {
     in property <int> timer-blocks;     // 0..10 blocks left
     in property <bool> timer-up;        // TIME'S UP
 
-    // Alarm
-    in property <AlarmPhase> alarm-phase;
-    in property <string> alarm-label;       // "ALARM · GYM"
-    in property <string> alarm-time;        // "7:00"
-    in property <string> alarm-ampm;
-    in property <float> alarm-volume;       // 0..1, ramps 20% → 100%
-    in property <string> alarm-elapsed;     // "RINGING 0:42"
-    in property <string> snooze-label;      // "SNOOZE · 9 MIN"
-    in property <string> snooze-countdown;  // "8:59"
-    in property <string> snooze-again;      // "RINGS AGAIN AT 7:09 AM"
-    in property <string> greeting;          // "GOOD MORNING"
-    in property <string> dismissed-note;    // date, or "STOPPED AFTER 10 MIN"
-
-    // Flips once per second: TIME'S UP pulse, ringing background
+    // Flips once per second: the TIME'S UP pulse
     in property <bool> pulse;
 
     callback timer-add-minute();
     callback timer-stop();
     callback timer-restart();
     callback timer-dismiss();
-    callback alarm-snooze();
-    callback alarm-dismiss();
-    callback alarm-close();
 }
 
 // Weather panel (Open-Meteo).
@@ -226,4 +205,93 @@ export global Display {
     in-out property <string> text-size: "normal"; // normal | large
     in property <string> status: "NOT A STEAM DECK";
     callback save();
+}
+
+// A microphone or system voice in Settings: `id` is stored, `name` is shown.
+export struct VoiceOption { id: string, name: string }
+
+// Voice input (push-to-talk). Audio stays on this device: Whisper runs locally and the
+// text lands in the box for review, so it follows the conversation's LOCAL / CLOUD switch.
+export global Voice {
+    // idle | recording | working (transcribing or downloading) | message
+    in property <string> phase: "idle";
+    in property <string> target;              // "dash" or "chat": the box showing the strip
+    in property <float> level;                // 0..1 while recording
+    in property <string> status;              // the strip's text
+    in property <bool> push-to-talk: true;    // show the MIC buttons and listen for SPACE
+    // Bumped when a transcript lands, so that box takes focus and ENTER sends it.
+    in property <int> focus-dash;
+    in property <int> focus-chat;
+    callback press(string);                   // MIC down ("dash", "chat") or SPACE down ("key")
+    callback release();                       // MIC or SPACE up
+    callback escape() -> bool;                // ESC: stop speaking or cancel; true if it did something
+
+    // Settings → VOICE & MIC. The picks are unsaved until SAVE SETTINGS (save-settings).
+    in property <[VoiceOption]> mics;
+    in property <[VoiceOption]> voices;
+    in-out property <bool> pick-ptt: true;
+    in-out property <string> pick-mic;            // "" = system default
+    in-out property <string> pick-model: "base";  // tiny | base | small | medium
+    in-out property <string> pick-language: "en"; // en | auto
+    in-out property <string> pick-speak: "voice"; // off | voice (spoken requests) | all
+    in-out property <string> pick-voice;          // "" = system default
+    in-out property <string> pick-speed: "1.0";   // 0.9 | 1.0 | 1.2
+    in property <string> model-status;            // "BASE · ENGLISH · DOWNLOADED"
+    in property <bool> model-ready;
+    in property <bool> model-busy;                // downloading
+    in property <float> test-level;               // TEST MIC meter
+    in property <string> mic-status;
+    in property <string> voice-status;            // "" or why the system voice can't speak
+    // Wake word
+    in property <bool> listening;                 // the wake word is being listened for (header)
+    in property <bool> flash;                     // the wake word was just heard: flash the window
+    in-out property <bool> pick-wake;
+    in-out property <string> pick-sensitivity: "normal"; // low | normal | high
+    in property <bool> wake-trained;
+    in property <bool> wake-recording;            // recording a sample of the phrase
+    in property <int> wake-samples;               // samples recorded so far (0..3)
+    in property <string> wake-status;
+    in property <string> wake-heard;              // "LAST HEARD 8:42 AM · MATCH 0.92"
+    callback wake-record();                       // record the next sample
+    callback wake-reset();                        // forget the phrase, start over
+
+    callback refresh();                           // Settings opened or the model pick changed
+    callback download();
+    callback test-mic();
+    callback test-voice();
+    callback save-settings();
+}
+
+// The conversation that opens when the wake word is heard. Temporary: it closes a while
+// after the last reply, and nothing in it is saved.
+export struct TalkTurn {
+    question: string,
+    reply: string,
+    actions: string,        // what it changed, e.g. "TIMER · PASTA · 5 MIN"
+    route: string,          // "CLOUD · CLAUDE-OPUS-5-5", empty for clock commands
+    busy: bool,
+    can-undo: bool,
+}
+
+export global Talk {
+    in property <bool> open;
+    in property <[TalkTurn]> turns;
+    // listening | transcribing | countdown | editing | done
+    in property <string> phase: "done";
+    in property <string> status;              // e.g. "SENDING IN 3", or a notice
+    in-out property <string> draft;           // the request under review
+    in property <int> focus-draft;            // bumped to focus the draft for editing
+    callback close();                         // × or ESC
+    callback touched();                       // any tap: keeps it open
+    callback edit();                          // tap the request during the countdown
+    callback send(string);
+    callback undo();                          // the latest turn
+}
+
+// Values set in the settings file (config.toml) lock their fields in Settings.
+export global ConfigFile {
+    in property <string> path;
+    in property <bool> cloud-key;     // the Gemini key (and so the provider)
+    in property <bool> cloud-model;
+    in property <bool> leaf-url;
 }

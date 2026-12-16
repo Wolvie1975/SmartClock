@@ -1,7 +1,15 @@
-[package]
+﻿[package]
 name = "voice"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+anyhow = "1.0.104"
+cpal = "0.18.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"] }
+rustfft = "6.4"
+sha2 = "0.11.3"
+tracing = "0.1.44"
+tts = "0.26.3"
+whisper-rs = { version = "=0.16.0", features = ["tracing_backend"] }

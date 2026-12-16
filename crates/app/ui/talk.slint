@@ -1,0 +1,245 @@
+import { Theme } from "theme.slint";
+import { Label } from "widgets/label.slint";
+import { TextButton } from "widgets/controls.slint";
+import { Talk, TalkTurn, Dash } from "state.slint";
+
+// The conversation that opens when the wake word is heard: what was asked, the
+// replies, and the request under way, in text large enough to read from across the
+// room. It closes on its own a while after the last reply; any tap keeps it open.
+
+// Text sizes: read from across the room, larger still on the Deck's small screen.
+global Size {
+    out property <float> deck: Theme.text-scale * Theme.u / 1px;
+    out property <length> reply:    Theme.deck ? 64px * self.deck : 52 * Theme.u;
+    out property <length> question: Theme.deck ? 42px * self.deck : 32 * Theme.u;
+    out property <length> actions:  Theme.deck ? 36px * self.deck : 28 * Theme.u;
+    out property <length> status:   Theme.deck ? 30px * self.deck : 22 * Theme.u;
+    out property <length> draft:    Theme.deck ? 46px * self.deck : 36 * Theme.u;
+    out property <length> input:    Theme.deck ? 38px * self.deck : 28 * Theme.u;
+}
+
+// A status line: mono capitals like Label, at reading size.
+component Status inherits Label {
+    font-size: Size.status;
+}
+
+component Centered inherits VerticalLayout {
+    alignment: center;
+}
+
+component Turn inherits VerticalLayout {
+    in property <TalkTurn> turn;
+    spacing: 10 * Theme.u;
+
+    HorizontalLayout {
+        spacing: 16 * Theme.u;
+        Label { text: "YOU"; vertical-alignment: center; }
+        Text {
+            horizontal-stretch: 1;
+            text: root.turn.question;
+            font-family: Theme.sans;
+            font-size: Size.question;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    HorizontalLayout {
+        spacing: 16 * Theme.u;
+        if root.turn.route != "": Label { text: root.turn.route; color: Theme.accent-text; }
+        if root.turn.busy: Status { text: "THINKING…"; color: Theme.accent-text; }
+        Rectangle { horizontal-stretch: 1; }
+        if root.turn.can-undo: TextButton {
+            text: "UNDO";
+            clicked => { Talk.undo(); }
+        }
+    }
+    if root.turn.actions != "": Text {
+        text: root.turn.actions;
+        font-family: Theme.mono;
+        font-size: Size.actions;
+        letter-spacing: Theme.label-spacing;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    if root.turn.reply != "": Text {
+        text: root.turn.reply;
+        font-family: Theme.sans;
+        font-size: Size.reply;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+}
+
+export component TalkPanel inherits Rectangle {
+    // Dim what's underneath; a tap there counts as being here.
+    background: Theme.bg.with-alpha(0.82);
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { Talk.touched(); }
+        }
+    }
+
+    panel := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(parent.width - 2 * Theme.page-pad, 1100 * Theme.u);
+        height: parent.height - 2 * Theme.page-pad;
+        background: Theme.panel;
+        border-width: Theme.hairline;
+        border-color: Theme.line;
+        border-radius: Theme.radius;
+        drop-shadow-blur: 32 * Theme.u;
+        drop-shadow-offset-y: 8 * Theme.u;
+        drop-shadow-color: Theme.dark ? #000000b0 : #00000040;
+
+        TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { Talk.touched(); }
+            }
+        }
+
+        VerticalLayout {
+            padding: 28 * Theme.u;
+            padding-top: 12 * Theme.u;
+            spacing: 20 * Theme.u;
+
+            HorizontalLayout {
+                spacing: 16 * Theme.u;
+                Label { text: "CONVERSATION"; color: Theme.accent-text; vertical-alignment: center; }
+                Label {
+                    horizontal-stretch: 1;
+                    text: "TEMPORARY · CLOSES ON ITS OWN";
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Centered {
+                    TextButton {
+                        text: "×";
+                        clicked => { Talk.close(); }
+                    }
+                }
+            }
+            Rectangle { height: Theme.hairline; background: Theme.line; }
+
+            fl := Flickable {
+                vertical-stretch: 1;
+                content-height: body.preferred-height;
+                // Keep the newest exchange in view as it grows.
+                property <length> body-height: body.preferred-height;
+                changed body-height => {
+                    self.content-y = min(0px, self.height - self.body-height);
+                }
+                body := VerticalLayout {
+                    width: fl.width;
+                    spacing: 36 * Theme.u;
+                    for turn in Talk.turns: Turn { turn: turn; }
+                    if Talk.turns.length == 0 && Talk.phase == "done": Status {
+                        text: Talk.status;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            Rectangle { height: Theme.hairline; background: Theme.line; }
+
+            // The request under way.
+            if Talk.phase == "listening": HorizontalLayout {
+                height: Size.status * 2;
+                Status {
+                    text: "● LISTENING · SAY YOUR REQUEST";
+                    color: Theme.accent-text;
+                    vertical-alignment: center;
+                }
+            }
+            if Talk.phase == "transcribing": HorizontalLayout {
+                height: Size.status * 2;
+                Status {
+                    text: "TRANSCRIBING ON THIS DEVICE …";
+                    color: Theme.accent-text;
+                    vertical-alignment: center;
+                }
+            }
+            if Talk.phase == "countdown": Rectangle {
+                height: countdown.preferred-height;
+                border-radius: Theme.radius;
+                border-width: Theme.hairline;
+                border-color: Theme.accent-fill;
+                countdown := VerticalLayout {
+                    padding: 16 * Theme.u;
+                    spacing: 10 * Theme.u;
+                    Text {
+                        text: "“" + Talk.draft + "”";
+                        font-family: Theme.sans;
+                        font-size: Size.draft;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    Status {
+                        text: Talk.status + " · TAP TO EDIT · ESC CANCELS";
+                        color: Theme.accent-text;
+                    }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Talk.edit(); }
+                }
+            }
+            if Talk.phase == "editing": Rectangle {
+                height: Size.input * 2.2;
+                background: Theme.bg;
+                border-width: Theme.hairline;
+                border-color: input.has-focus ? Theme.accent-fill : Theme.line;
+                border-radius: Theme.radius;
+                property <int> focus-tick: Talk.focus-draft;
+                changed focus-tick => {
+                    input.focus();
+                    input.set-selection-offsets(999, 999);
+                }
+                init => {
+                    input.focus();
+                    input.set-selection-offsets(999, 999);
+                }
+                HorizontalLayout {
+                    padding-left: 20 * Theme.u;
+                    padding-right: 8 * Theme.u;
+                    spacing: 16 * Theme.u;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        input := TextInput {
+                            width: parent.width;
+                            height: parent.height;
+                            text <=> Talk.draft;
+                            font-family: Theme.sans;
+                            font-size: Size.input;
+                            color: Theme.text;
+                            selection-background-color: Theme.accent-fill;
+                            selection-foreground-color: Theme.on-accent;
+                            vertical-alignment: center;
+                            single-line: true;
+                            accepted => { Talk.send(self.text); }
+                            edited => { Talk.touched(); Dash.activity(); }
+                        }
+                    }
+                    Centered {
+                        TextButton {
+                            text: "SEND";
+                            primary: input.text != "";
+                            clicked => { Talk.send(input.text); }
+                        }
+                    }
+                }
+            }
+            if Talk.phase == "done": HorizontalLayout {
+                height: Size.status * 2;
+                Status {
+                    horizontal-stretch: 1;
+                    text: Talk.turns.length > 0 && Talk.status != "" ? Talk.status : "SAY THE WAKE WORD TO ASK SOMETHING ELSE";
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}

@@ -1,7 +1,8 @@
 import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { TextButton } from "widgets/controls.slint";
-import { Chat, ChatMsg, ConvRow, Dash } from "state.slint";
+import { Chat, ChatMsg, ConvRow, Dash, Voice } from "state.slint";
+import { MicButton, VoiceStrip } from "widgets/voice.slint";
 
 component Hairline inherits Rectangle {
     height: Theme.hairline;
@@ -200,6 +201,13 @@ component ChatInput inherits Rectangle {
     border-color: input.has-focus ? Theme.accent-fill : Theme.line;
     border-radius: Theme.radius;
 
+    // A voice transcript landed in the box: focus it so ENTER sends it.
+    property <int> focus-tick: Voice.focus-chat;
+    changed focus-tick => {
+        input.focus();
+        input.set-selection-offsets(999, 999);
+    }
+
     HorizontalLayout {
         padding-left: 20 * Theme.u;
         padding-right: 8 * Theme.u;
@@ -241,6 +249,14 @@ component ChatInput inherits Rectangle {
                 color: Theme.muted;
                 vertical-alignment: center;
             }
+            if Voice.phase != "idle" && Voice.target == "chat": VoiceStrip {
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+        if Voice.push-to-talk: VerticalLayout {
+            alignment: center;
+            MicButton { target: "chat"; }
         }
         VerticalLayout {
             alignment: center;
@@ -338,7 +354,7 @@ export component AssistantScreen inherits Rectangle {
                         padding-top: 32 * Theme.u;
                         spacing: 14 * Theme.u;
                         Text {
-                            text: "Ask about your day, the weather, or set timers, alarms and reminders.";
+                            text: "Ask about your day, the weather, or set timers, reminders and day countdowns.";
                             font-family: Theme.sans;
                             font-size: Theme.title(22);
                             color: Theme.text;
@@ -474,7 +490,7 @@ export component AssistantScreen inherits Rectangle {
                         padding-top: 48 * Theme.u;
                         spacing: 14 * Theme.u;
                         Text {
-                            text: "Ask about your day, the weather, or set timers, alarms and reminders.";
+                            text: "Ask about your day, the weather, or set timers, reminders and day countdowns.";
                             font-size: Theme.title(20);
                             color: Theme.text;
                             wrap: word-wrap;
@@ -519,7 +535,7 @@ export component AssistantScreen inherits Rectangle {
             PanelFact { key: "CLOUD"; value: Chat.cloud-status; }
             Rectangle { height: 20 * Theme.u; }
             Text {
-                text: "Every conversation starts on LOCAL and is answered by the model on this laptop. Nothing leaves the laptop unless you switch a conversation to CLOUD, and cloud replies are labelled. Clock commands are handled without any AI.";
+                text: "New conversations and quick answers start on CLOUD and are sent to the cloud provider set in Settings. Switch a conversation to LOCAL to keep it on this laptop. Cloud replies are labelled, and clock commands are handled without any AI.";
                 font-size: Theme.small(15);
                 color: Theme.muted;
                 wrap: word-wrap;

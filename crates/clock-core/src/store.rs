@@ -5,10 +5,9 @@
 //! UTC instants use rusqlite's chrono encoding.
 
 use crate::model::{
-    local_to_utc, next_fire_local, Alarm, ChatMessage, Conversation, GoogleTaskUpdate, Reminder,
-    Source, Timer,
+    ChatMessage, Conversation, Countdown, GoogleTaskUpdate, Reminder, Source, Timer,
 };
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -106,6 +105,15 @@ const MIGRATIONS: &[&str] = &[
      DROP TABLE news_cache_v5;",
     // 7: News was removed from the app.
     "DROP TABLE IF EXISTS news_cache;",
+    // 8: day countdowns. Alarms were removed from the app; their table is left in
+    // place (unused) so older builds still open this database.
+    "CREATE TABLE countdowns (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT    NOT NULL,
+        date        TEXT    NOT NULL,
+        yearly      INTEGER NOT NULL DEFAULT 0,
+        created_utc TEXT    NOT NULL
+     );",
 ];
 
 const TIME_FMT: &str = "%H:%M";
@@ -140,7 +148,6 @@ fn utc_after(now: DateTime<Utc>, d: Duration) -> DateTime<Utc> {
 }
 
 const TIMER_COLS: &str = "id, name, total_ms, ends_utc, paused_left_ms";
-const ALARM_COLS: &str = "id, time_local, days, label, enabled, sound, next_fire_utc";
 const REMINDER_COLS: &str = "id, text, due_date, due_time, done, source, google_task_id, \
                              google_list_id, google_etag, updated_utc";
 
@@ -154,15 +161,12 @@ fn timer_row(r: &Row) -> rusqlite::Result<Timer> {
     })
 }
 
-fn alarm_row(r: &Row) -> rusqlite::Result<Alarm> {
-    Ok(Alarm {
+fn countdown_row(r: &Row) -> rusqlite::Result<Countdown> {
+    Ok(Countdown {
         id: r.get(0)?,
-        time_local: get_time(r, 1)?.ok_or_else(|| conv_err(1, std::fmt::Error))?,
-        days: r.get(2)?,
-        label: r.get(3)?,
-        enabled: r.get(4)?,
-        sound: r.get(5)?,
-        next_fire_utc: r.get(6)?,
+        name: r.get(1)?,
+        date: get_date(r, 2)?.ok_or_else(|| conv_err(2, std::fmt::Error))?,
+        yearly: r.get(3)?,
     })
 }
 
@@ -397,117 +401,55 @@ impl Store {
     }
 
     // -----------------------------------------------------------------------
-    // Alarms
+    // Countdowns
 
-    pub fn add_alarm(
+    pub fn add_countdown(
         &self,
-        time: NaiveTime,
-        days: u8,
-        label: &str,
-        now: NaiveDateTime,
-    ) -> Result<Alarm> {
-        let sound = self
-            .get_setting("alarm_sound")?
-            .unwrap_or_else(|| "chime".into());
-        let next = local_to_utc(next_fire_local(time, days, now));
+        name: &str,
+        date: NaiveDate,
+        yearly: bool,
+        now: DateTime<Utc>,
+    ) -> Result<Countdown> {
         self.conn.execute(
-            "INSERT INTO alarms (time_local, days, label, enabled, sound, next_fire_utc)
-             VALUES (?1, ?2, ?3, 1, ?4, ?5)",
-            params![time.format(TIME_FMT).to_string(), days, label, sound, next],
+            "INSERT INTO countdowns (name, date, yearly, created_utc) VALUES (?1, ?2, ?3, ?4)",
+            params![name, date.format(DATE_FMT).to_string(), yearly, now],
         )?;
-        Ok(self
-            .alarm(self.conn.last_insert_rowid())?
-            .expect("just inserted"))
+        Ok(Countdown {
+            id: self.conn.last_insert_rowid(),
+            name: name.to_string(),
+            date,
+            yearly,
+        })
     }
 
-    pub fn alarm(&self, id: i64) -> Result<Option<Alarm>> {
-        Ok(self
+    /// In the order they were added; the app sorts them by days left.
+    pub fn countdowns(&self) -> Result<Vec<Countdown>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, date, yearly FROM countdowns ORDER BY id")?;
+        let rows = stmt.query_map([], countdown_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn delete_countdown(&self, id: i64) -> Result<Option<Countdown>> {
+        let c = self
             .conn
             .query_row(
-                &format!("SELECT {ALARM_COLS} FROM alarms WHERE id = ?1"),
+                "SELECT id, name, date, yearly FROM countdowns WHERE id = ?1",
                 [id],
-                alarm_row,
+                countdown_row,
             )
-            .optional()?)
-    }
-
-    /// Ordered by time of day.
-    pub fn alarms(&self) -> Result<Vec<Alarm>> {
-        let mut st = self.conn.prepare(&format!(
-            "SELECT {ALARM_COLS} FROM alarms ORDER BY time_local, id"
-        ))?;
-        let rows = st
-            .query_map([], alarm_row)?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
-    }
-
-    pub fn set_alarm_enabled(&self, id: i64, enabled: bool, now: NaiveDateTime) -> Result<()> {
-        let Some(a) = self.alarm(id)? else {
-            return Ok(());
-        };
-        let next = enabled.then(|| local_to_utc(next_fire_local(a.time_local, a.days, now)));
-        self.conn.execute(
-            "UPDATE alarms SET enabled = ?2, next_fire_utc = ?3 WHERE id = ?1",
-            params![id, enabled, next],
-        )?;
-        Ok(())
-    }
-
-    /// After an alarm rings: one-off alarms switch off, repeating ones move to the next day.
-    pub fn alarm_fired(&self, id: i64, now: NaiveDateTime) -> Result<()> {
-        let Some(a) = self.alarm(id)? else {
-            return Ok(());
-        };
-        if a.days == 0 {
-            self.conn.execute(
-                "UPDATE alarms SET enabled = 0, next_fire_utc = NULL WHERE id = ?1",
-                [id],
-            )?;
-        } else {
-            let next = local_to_utc(next_fire_local(a.time_local, a.days, now));
-            self.conn.execute(
-                "UPDATE alarms SET next_fire_utc = ?2 WHERE id = ?1",
-                params![id, next],
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Enabled alarms whose next fire time has arrived.
-    pub fn due_alarms(&self, now: DateTime<Utc>) -> Result<Vec<Alarm>> {
-        let mut st = self.conn.prepare(&format!(
-            "SELECT {ALARM_COLS} FROM alarms
-             WHERE enabled = 1 AND next_fire_utc IS NOT NULL AND next_fire_utc <= ?1
-             ORDER BY next_fire_utc"
-        ))?;
-        let rows = st
-            .query_map([now], alarm_row)?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
-    }
-
-    pub fn delete_alarm(&self, id: i64) -> Result<Option<Alarm>> {
-        let a = self.alarm(id)?;
+            .optional()?;
         self.conn
-            .execute("DELETE FROM alarms WHERE id = ?1", [id])?;
-        Ok(a)
+            .execute("DELETE FROM countdowns WHERE id = ?1", [id])?;
+        Ok(c)
     }
 
-    pub fn restore_alarm(&self, a: &Alarm) -> Result<()> {
+    pub fn restore_countdown(&self, c: &Countdown) -> Result<()> {
         self.conn.execute(
-            &format!(
-                "INSERT OR REPLACE INTO alarms ({ALARM_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
-            ),
-            params![
-                a.id,
-                a.time_local.format(TIME_FMT).to_string(),
-                a.days,
-                a.label,
-                a.enabled,
-                a.sound,
-                a.next_fire_utc
-            ],
+            "INSERT OR REPLACE INTO countdowns (id, name, date, yearly, created_utc)
+             VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+            params![c.id, c.name, c.date.format(DATE_FMT).to_string(), c.yearly],
         )?;
         Ok(())
     }
@@ -828,7 +770,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::days::*;
+    use chrono::NaiveDateTime;
     use chrono::TimeZone;
 
     fn utc(h: u32, m: u32, s: u32) -> DateTime<Utc> {
@@ -903,45 +845,24 @@ mod tests {
     }
 
     #[test]
-    fn alarm_lifecycle() {
+    fn countdown_lifecycle() {
         let s = Store::open_in_memory().unwrap();
-        // Friday 10:30 local.
-        let once = s.add_alarm(t(19, 0), ONCE, "", local(13, 10, 30)).unwrap();
-        let wk = s
-            .add_alarm(t(7, 0), WEEKDAYS, "Work", local(13, 10, 30))
+        let xmas = NaiveDate::from_ymd_opt(2026, 12, 25).unwrap();
+        let trip = NaiveDate::from_ymd_opt(2027, 6, 3).unwrap();
+        let a = s
+            .add_countdown("Christmas", xmas, true, utc(12, 0, 0))
             .unwrap();
-        assert_eq!(wk.next_fire_utc, Some(local_to_utc(local(16, 7, 0))));
-        assert_eq!(
-            s.alarms().unwrap().iter().map(|a| a.id).collect::<Vec<_>>(),
-            [wk.id, once.id]
-        );
+        let b = s
+            .add_countdown("Vacation", trip, false, utc(12, 0, 0))
+            .unwrap();
+        assert_eq!(s.countdowns().unwrap(), vec![a.clone(), b]);
 
-        let fire = local_to_utc(local(13, 19, 0));
-        assert!(s
-            .due_alarms(fire - chrono::Duration::seconds(1))
-            .unwrap()
-            .is_empty());
-        assert_eq!(s.due_alarms(fire).unwrap()[0].id, once.id);
-
-        s.alarm_fired(once.id, local(13, 19, 0)).unwrap();
-        let after = s.alarm(once.id).unwrap().unwrap();
-        assert!(!after.enabled && after.next_fire_utc.is_none());
-
-        s.alarm_fired(wk.id, local(16, 7, 0)).unwrap();
-        assert_eq!(
-            s.alarm(wk.id).unwrap().unwrap().next_fire_utc,
-            Some(local_to_utc(local(17, 7, 0)))
-        );
-
-        s.set_alarm_enabled(wk.id, false, local(16, 8, 0)).unwrap();
-        assert!(s
-            .due_alarms(local_to_utc(local(30, 0, 0)))
-            .unwrap()
-            .is_empty());
-
-        let gone = s.delete_alarm(wk.id).unwrap().unwrap();
-        s.restore_alarm(&gone).unwrap();
-        assert_eq!(s.alarm(wk.id).unwrap(), Some(gone));
+        let gone = s.delete_countdown(a.id).unwrap().unwrap();
+        assert_eq!(gone, a);
+        assert_eq!(s.countdowns().unwrap().len(), 1);
+        s.restore_countdown(&gone).unwrap();
+        assert_eq!(s.countdowns().unwrap()[0], a);
+        assert_eq!(s.delete_countdown(999).unwrap(), None);
     }
 
     #[test]
@@ -1036,7 +957,6 @@ mod tests {
             .unwrap();
         assert_eq!(news_tables, 0);
         assert_eq!(s.get_setting("theme").unwrap().as_deref(), Some("light"));
-        assert_eq!(s.alarms().unwrap()[0].label, "Wake");
         assert_eq!(s.timers().unwrap()[0].name, "Tea");
         assert_eq!(s.reminders().unwrap()[0].text, "Call");
     }

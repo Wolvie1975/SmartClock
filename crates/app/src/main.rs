@@ -11,6 +11,7 @@ use std::{
 };
 
 mod assistant;
+mod config;
 mod dashboard;
 mod display;
 mod email;
@@ -27,6 +28,7 @@ mod ringing;
 mod secrets;
 mod sound;
 mod tools;
+mod voice_ui;
 mod weather;
 
 slint::include_modules!();
@@ -154,12 +156,38 @@ fn main() -> anyhow::Result<()> {
     let local_model = store
         .get_setting("ollama_model")?
         .unwrap_or_else(|| DEFAULT_OLLAMA_MODEL.to_string());
+    // config.toml values win over Settings, and lock those fields there.
+    config::write_template();
+    let file_config = config::load();
+    {
+        let c = ui.global::<ConfigFile>();
+        c.set_path(config::path().display().to_string().into());
+        c.set_cloud_key(file_config.cloud.is_some());
+        c.set_cloud_model(
+            file_config
+                .cloud
+                .as_ref()
+                .is_some_and(|g| g.model.is_some()),
+        );
+        c.set_leaf_url(file_config.leaf_url.is_some());
+    }
     let cloud_provider = store
         .get_setting("cloud_provider")?
         .unwrap_or_else(|| DEFAULT_CLOUD_PROVIDER.to_string());
     let cloud_model = store
         .get_setting("cloud_model")?
         .unwrap_or_else(|| DEFAULT_CLOUD_MODEL.to_string());
+    let cloud_provider = match file_config.cloud {
+        Some(_) => "GEMINI".to_string(),
+        None => cloud_provider,
+    };
+    let cloud_model = match &file_config.cloud {
+        Some(g) => g
+            .model
+            .clone()
+            .unwrap_or_else(|| ai::gemini::DEFAULT_MODEL.to_string()),
+        None => cloud_model,
+    };
     let legacy_api_key = store.get_setting("cloud_api_key")?;
     let keyring_api_key = secrets::get_blocking("cloud-api-key");
     let api_key = match keyring_api_key {
@@ -191,13 +219,33 @@ fn main() -> anyhow::Result<()> {
     ui.set_ai_cloud_model(cloud_model.clone().into());
     ui.set_ai_api_key(api_key.clone().into());
     ui.set_ai_local_status(ui.global::<Chat>().get_local_status());
-    ui.set_ai_cloud_status(ui.global::<Chat>().get_cloud_status());
+    let initial_cloud_status = cloud_status(
+        &cloud_provider,
+        file_config
+            .cloud
+            .as_ref()
+            .map_or(api_key.as_str(), |g| g.key.as_str()),
+    );
+    ui.global::<Chat>()
+        .set_cloud_status(initial_cloud_status.into());
+    ui.set_ai_cloud_status(initial_cloud_status.into());
     dash.set_ask_hook({
         let a = assistant.clone();
         move |ui, q| a.ask(ui, q)
     });
+    let voice = voice_ui::VoiceController::install(&ui, store.clone())?;
+    assistant.set_voice(voice.clone());
+    dash.set_speak_hook({
+        let v = voice.clone();
+        move |ui, summary| {
+            if v.request_started(voice_ui::VoiceBox::Dash) {
+                v.say(ui, &voice_ui::speakable(summary));
+            }
+        }
+    });
     ui.on_save_settings({
         let weak = ui.as_weak();
+        let file_key = file_config.cloud.as_ref().map(|g| g.key.clone());
         let store = store.clone();
         let google = google.clone();
         move |local_url: slint::SharedString,
@@ -258,16 +306,18 @@ fn main() -> anyhow::Result<()> {
                     save_succeeded = false;
                 }
             }
-            let key_saved = match secrets::set_blocking(
-                "cloud-api-key",
-                (!api_key.is_empty()).then_some(api_key),
-            ) {
-                Ok(()) => true,
-                Err(e) => {
-                    tracing::warn!("saving cloud API key to the system keyring failed: {e:#}");
-                    false
-                }
-            };
+            // A key from config.toml stays there; the keyring isn't touched.
+            let key_saved = file_key.is_some()
+                || match secrets::set_blocking(
+                    "cloud-api-key",
+                    (!api_key.is_empty()).then_some(api_key),
+                ) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        tracing::warn!("saving cloud API key to the system keyring failed: {e:#}");
+                        false
+                    }
+                };
             if !key_saved {
                 save_succeeded = false;
             }
@@ -283,13 +333,13 @@ fn main() -> anyhow::Result<()> {
                 let chat = ui.global::<Chat>();
                 chat.set_local_model(local_model.into());
                 chat.set_local_address(local_url.into());
-                if key_saved && !cloud_provider.is_empty() && !api_key.is_empty() {
-                    chat.set_cloud_status("READY".into());
-                    ui.set_ai_cloud_status("READY".into());
+                let status = if key_saved {
+                    cloud_status(&cloud_provider, file_key.as_deref().unwrap_or(api_key))
                 } else {
-                    chat.set_cloud_status("NOT SET UP".into());
-                    ui.set_ai_cloud_status("NOT SET UP".into());
-                }
+                    "NOT SET UP"
+                };
+                chat.set_cloud_status(status.into());
+                ui.set_ai_cloud_status(status.into());
                 ui.set_ai_local_url(local_url.into());
                 ui.set_ai_local_model(local_model.into());
                 ui.set_ai_cloud_provider(cloud_provider.into());
@@ -388,7 +438,7 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    // 4 Hz tick: clock text + idle check (+ timer/alarm checks later)
+    // 4 Hz tick: clock text, idle check, timer takeover
     let tick = Timer::default();
     {
         let weak = ui.as_weak();
@@ -580,6 +630,18 @@ fn main() -> anyhow::Result<()> {
 
 /// The saved clock face, or the default. A face removed in the Deck redesign is replaced
 /// with the default in the database too, so this is logged once.
+/// Settings → AI & Models status for the cloud model (ANTHROPIC or GEMINI).
+fn cloud_status(provider: &str, api_key: &str) -> &'static str {
+    let provider = provider.trim();
+    if !(provider.eq_ignore_ascii_case("ANTHROPIC") || provider.eq_ignore_ascii_case("GEMINI")) {
+        "PROVIDER NOT SUPPORTED"
+    } else if api_key.trim().is_empty() {
+        "NOT SET UP"
+    } else {
+        "READY"
+    }
+}
+
 fn load_clock_face(store: &Store) -> anyhow::Result<String> {
     let saved = store.get_setting("clock_face")?;
     match saved.as_deref() {

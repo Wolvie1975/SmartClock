@@ -1,0 +1,64 @@
+import { Theme } from "../theme.slint";
+import { Label } from "label.slint";
+import { Voice } from "../state.slint";
+
+// Hold to talk, or tap to start and tap again to finish.
+export component MicButton inherits Rectangle {
+    in property <string> target;
+    property <bool> live: Voice.phase == "recording" && Voice.target == root.target;
+
+    min-width: Theme.touch;
+    height: Theme.touch;
+    border-radius: Theme.radius;
+    border-width: root.live ? 0 : Theme.hairline;
+    border-color: Theme.line;
+    background: root.live ? Theme.accent-fill : (ta.has-hover ? Theme.panel : transparent);
+
+    HorizontalLayout {
+        padding-left: 14 * Theme.u;
+        padding-right: 14 * Theme.u;
+        Label {
+            text: root.live ? "● MIC" : "MIC";
+            color: root.live ? Theme.on-accent : Theme.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        changed pressed => {
+            if self.pressed {
+                Voice.press(root.target);
+            } else {
+                Voice.release();
+            }
+        }
+    }
+}
+
+// Covers the input while recording or transcribing: level meter + status.
+export component VoiceStrip inherits Rectangle {
+    background: Theme.panel;
+    HorizontalLayout {
+        spacing: 18 * Theme.u;
+        if Voice.phase == "recording": VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                height: 22 * Theme.u;
+                spacing: 3 * Theme.u;
+                for i in 16: Rectangle {
+                    width: 6 * Theme.u;
+                    border-radius: 1 * Theme.u;
+                    background: i < Voice.level * 16 ? Theme.accent-fill : Theme.line;
+                }
+            }
+        }
+        Label {
+            horizontal-stretch: 1;
+            text: Voice.status;
+            color: Voice.phase == "message" ? Theme.text : Theme.accent-text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

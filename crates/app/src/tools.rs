@@ -8,8 +8,8 @@
 use ai::{ToolCall, ToolSpec};
 use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use clock_core::actions::{self, day_word, Applied, Undo};
-use clock_core::command::{self, parse_clock_time, parse_date_text, Command, TimerTarget};
-use clock_core::model::{countdown_label, days_label, next_fire_local, time12};
+use clock_core::command::{parse_clock_time, parse_date_text, Command, TimerTarget};
+use clock_core::model::{countdown_label, days_left_label, time12};
 use clock_core::Store;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -73,19 +73,6 @@ pub fn specs() -> Vec<ToolSpec> {
             }),
         ),
         t(
-            "add_alarm",
-            "Set an alarm.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "time": {"type": "string", "description": "Time with AM or PM, e.g. \"7:00 AM\""},
-                    "days": {"type": "string", "description": "\"weekdays\", \"weekends\", \"daily\" or day names like \"mon wed fri\"; omit for a one-off alarm"},
-                    "label": {"type": "string", "description": "Optional label"}
-                },
-                "required": ["time"]
-            }),
-        ),
-        t(
             "add_reminder",
             "Add a reminder, optionally for a date and time.",
             json!({
@@ -100,7 +87,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ),
         t(
             "list_today",
-            "Get the current time and today's timers, alarms, reminders and weather.",
+            "Get the current time, today's timers and reminders, day countdowns and the weather.",
             json!({"type": "object", "properties": {}}),
         ),
         t(
@@ -169,25 +156,6 @@ pub fn run(
                 TimerTarget::Latest
             };
             apply(Command::CancelTimer { target })
-        }
-        "add_alarm" => {
-            let Some(time) = text(&a["time"]) else {
-                return Outcome::error("the alarm needs a time");
-            };
-            let days = text(&a["days"]).unwrap_or_default();
-            match command::parse(&format!("alarm {time} {days}"), now_local) {
-                Some(Command::AddAlarm {
-                    time,
-                    days,
-                    label: parsed,
-                }) => {
-                    let label = text(&a["label"]).or(parsed).map(|l| capitalize(&l));
-                    apply(Command::AddAlarm { time, days, label })
-                }
-                _ => Outcome::error(format!(
-                    "couldn't understand the time \"{time}\" / days \"{days}\""
-                )),
-            }
         }
         "add_reminder" => {
             let Some(body) = text(&a["text"]) else {
@@ -280,23 +248,6 @@ fn spoken_duration(d: Duration) -> String {
     parts.join(" ")
 }
 
-fn spoken_days(days: u8, time: chrono::NaiveTime, now_local: NaiveDateTime) -> String {
-    use clock_core::command::days::*;
-    match days & 0x7F {
-        ONCE => {
-            let next = next_fire_local(time, ONCE, now_local);
-            day_word(next.date(), now_local).to_lowercase()
-        }
-        EVERY_DAY => "every day".into(),
-        WEEKDAYS => "on weekdays".into(),
-        WEEKENDS => "on weekends".into(),
-        d => {
-            let names: Vec<String> = days_label(d).split(' ').map(sentence_case).collect();
-            format!("on {}", names.join(", "))
-        }
-    }
-}
-
 /// The sentence shown after an action succeeds (no model involved).
 fn confirm(cmd: &Command, now_local: NaiveDateTime) -> Option<String> {
     Some(match cmd {
@@ -312,16 +263,14 @@ fn confirm(cmd: &Command, now_local: NaiveDateTime) -> Option<String> {
         } => {
             format!("Timer set for {}.", spoken_duration(*duration))
         }
-        Command::AddAlarm { time, days, label } => {
-            let label = label
-                .as_ref()
-                .map(|l| format!(" ({l})"))
-                .unwrap_or_default();
-            format!(
-                "Alarm set for {} {}{label}.",
-                time12(*time),
-                spoken_days(*days, *time, now_local)
-            )
+        Command::AddCountdown { name, date, yearly } => {
+            let left = match (*date - now_local.date()).num_days() {
+                0 => "today".to_string(),
+                1 => "tomorrow".to_string(),
+                n => format!("in {n} days"),
+            };
+            let every = if *yearly { ", every year" } else { "" };
+            format!("Countdown added: {name}, {left}{every}.")
         }
         Command::AddReminder { text, date, time } => {
             let when = match (date, time) {
@@ -337,7 +286,7 @@ fn confirm(cmd: &Command, now_local: NaiveDateTime) -> Option<String> {
             };
             format!("Reminder added: {text}{when}.")
         }
-        Command::CancelTimer { .. } => return None,
+        Command::CancelTimer { .. } | Command::RemoveCountdown { .. } => return None,
     })
 }
 
@@ -391,30 +340,24 @@ pub fn today_facts(
         out.push(format!("Timers: {}.", list.join("; ")));
     }
 
-    let alarms: Vec<String> = store
-        .alarms()?
+    let today = now_local.date();
+    let mut countdowns: Vec<(i64, String)> = store
+        .countdowns()?
         .iter()
-        .filter(|a| a.enabled)
-        .filter_map(|a| {
-            let next = a.next_fire_utc?.with_timezone(&Local).naive_local();
-            let label = if a.label.is_empty() {
-                String::new()
-            } else {
-                format!(" \"{}\"", a.label)
-            };
-            Some(format!(
-                "{} {}{label}, next rings {} at {}",
-                time12(a.time_local),
-                days_label(a.days).to_lowercase(),
-                day_word(next.date(), now_local).to_lowercase(),
-                time12(next.time())
-            ))
+        .filter_map(|c| {
+            let left = c.days_left(today)?;
+            let on = c.next(today)?.format("%a %-d %b");
+            let every = if c.yearly { ", yearly" } else { "" };
+            let when = days_left_label(left).to_lowercase();
+            Some((left, format!("{} ({on}, {when}{every})", c.name)))
         })
         .collect();
-    out.push(if alarms.is_empty() {
-        "Alarms: none on.".into()
+    countdowns.sort();
+    out.push(if countdowns.is_empty() {
+        "Day countdowns: none.".into()
     } else {
-        format!("Alarms: {}.", alarms.join("; "))
+        let list: Vec<_> = countdowns.into_iter().map(|(_, s)| s).collect();
+        format!("Day countdowns: {}.", list.join("; "))
     });
 
     let reminders: Vec<String> = store
@@ -505,33 +448,6 @@ mod tests {
     }
 
     #[test]
-    fn alarm_tools() {
-        let s = Store::open_in_memory().unwrap();
-        let o = run_t(
-            &s,
-            "add_alarm",
-            json!({"time": "6:45 AM", "days": "weekdays", "label": "gym"}),
-        );
-        assert_eq!(o.result, "done: alarm · 6:45 am · weekdays · gym");
-        assert_eq!(say(&o), "Alarm set for 6:45 AM on weekdays (Gym).");
-        assert_eq!(
-            say(&run_t(&s, "add_alarm", json!({"time": "7:00 AM"}))),
-            "Alarm set for 7:00 AM tomorrow."
-        );
-        assert_eq!(
-            say(&run_t(
-                &s,
-                "add_alarm",
-                json!({"time": "8 am", "days": "mon wed fri"})
-            )),
-            "Alarm set for 8:00 AM on Mon, Wed, Fri."
-        );
-        assert!(run_t(&s, "add_alarm", json!({"time": "soonish"}))
-            .result
-            .starts_with("error"));
-    }
-
-    #[test]
     fn reminder_tools_and_facts() {
         let s = Store::open_in_memory().unwrap();
         let o = run_t(
@@ -579,11 +495,13 @@ mod tests {
                 .starts_with("error")
         );
 
-        run_t(
-            &s,
-            "add_alarm",
-            json!({"time": "6:45 AM", "days": "weekdays", "label": "gym"}),
-        );
+        s.add_countdown(
+            "Christmas",
+            NaiveDate::from_ymd_opt(2026, 12, 25).unwrap(),
+            true,
+            now().0,
+        )
+        .unwrap();
         let (u, l) = now();
         let facts = today_facts(&s, None, u, l).unwrap();
         assert!(
@@ -591,7 +509,7 @@ mod tests {
             "{facts}"
         );
         assert!(
-            facts.contains("6:45 AM weekdays \"Gym\", next rings mon 16 nov at 6:45 AM"),
+            facts.contains("Day countdowns: Christmas (Fri 25 Dec, 42 days, yearly)."),
             "{facts}"
         );
         assert!(facts.contains("check the mail (today 5:00 PM)"), "{facts}");

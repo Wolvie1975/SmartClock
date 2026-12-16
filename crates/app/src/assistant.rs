@@ -1,5 +1,7 @@
 //! The assistant: the command-bar answer card and the Assistant screen's
-//! conversations, both answered by the local model (Ollama) with the clock tools.
+//! conversations, answered with the clock tools by the local model (Ollama) or
+//! by the cloud model (Anthropic or Gemini). New conversations and the card use
+//! the cloud unless the `assistant_default_mode` setting is "local".
 //!
 //! The model runs on a background tokio runtime. Tool calls come back to the UI
 //! thread over a channel (the store isn't `Send`), run through `tools::run`, and
@@ -7,11 +9,15 @@
 //! handled by the offline parser first, with no model involved.
 
 use crate::dashboard::DashController;
+use crate::secrets;
 use crate::tools;
+use crate::voice_ui::{speakable, VoiceBox, VoiceController};
 use crate::weather::WeatherController;
 use crate::{AppWindow, Chat, ChatMsg, ConvRow, Dash};
+use ai::anthropic::Anthropic;
+use ai::gemini::Gemini;
 use ai::openai::OpenAiCompatible;
-use ai::{Chunk, Message, Provider, ToolCall};
+use ai::{Chunk, Message, Provider, StopReason, ToolCall};
 use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use clock_core::actions::{self, day_word, Undo};
 use clock_core::model::{time12, ChatMessage};
@@ -20,7 +26,7 @@ use futures::StreamExt;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
@@ -32,7 +38,17 @@ const STATUS_EVERY: Duration = Duration::from_secs(120);
 const DEFAULT_URL: &str = "http://127.0.0.1:11434";
 const DEFAULT_MODEL: &str = "llama3.2:3b";
 const BUILT_IN: &str = "BUILT-IN · NO AI USED";
-const CLOUD_NOT_SET_UP: &str = "Cloud isn't set up yet, so nothing was sent. Add a cloud provider in Settings → AI & Models, or switch this conversation back to LOCAL.";
+const CLOUD_NOT_SET_UP: &str = "Cloud isn't set up yet, so nothing was sent. Add an Anthropic or Gemini API key in Settings → AI & Models, or switch this conversation back to LOCAL.";
+const CLOUD_DEFAULT_MODEL: &str = "claude-opus-5-5";
+const REFUSED: &str = "The cloud model declined to answer that.";
+
+/// Which model answers a run, and how its replies are labelled.
+struct Backend {
+    provider: Arc<dyn Provider>,
+    model: String,
+    route: String,
+    cloud: bool,
+}
 
 /// What a tool call sends back to the model loop.
 struct ToolReply {
@@ -66,8 +82,12 @@ struct Job {
     id: u64,
     target: Target,
     route: String,
+    /// Answered by the cloud model (the reply left the device).
+    cloud: bool,
     text: String,
     actions: Vec<String>,
+    /// The request was spoken: read the reply aloud.
+    speak: bool,
     handle: tokio::task::JoinHandle<()>,
 }
 
@@ -91,17 +111,19 @@ pub struct AssistantController {
     next_status: Cell<Instant>,
     /// The answer card's exchange so far, so follow-ups work while it stays open.
     card_history: RefCell<Vec<Message>>,
+    /// Spoken replies; set after install.
+    voice: RefCell<Option<Rc<VoiceController>>>,
 }
 
 fn system_prompt() -> String {
     let now = Local::now();
     format!(
-        "You are the assistant built into a desk clock. You help with the time, alarms, timers, \
-         reminders, today's schedule, the weather, and quick everyday questions.\n\
+        "You are the assistant built into a desk clock. You help with the time, timers, \
+         reminders, day countdowns, today's schedule, the weather, and quick everyday questions.\n\
          It is {}.\n\
-         Use the tools to set timers, alarms and reminders, and to look up today's details or the \
-         weather; never claim you did something without calling the tool. Only set a timer, alarm \
-         or reminder when the user clearly asks for one; if a request is unclear, ask a short \
+         Use the tools to set timers and reminders, and to look up today's details, the day \
+         countdowns or the weather; never claim you did something without calling the tool. Only \
+         set a timer or reminder when the user clearly asks for one; if a request is unclear, ask a short \
          question instead. Give times with AM or PM.\n\
          Only state facts the tools gave you. Don't work out times or dates yourself, and don't \
          describe buttons or features you weren't told about.\n\
@@ -173,6 +195,7 @@ impl AssistantController {
             new_is_cloud: Cell::new(false),
             next_status: Cell::new(Instant::now()),
             card_history: RefCell::new(Vec::new()),
+            voice: RefCell::new(None),
         });
 
         let chat = ui.global::<Chat>();
@@ -214,6 +237,31 @@ impl AssistantController {
         Ok(this)
     }
 
+    pub fn set_voice(&self, voice: Rc<VoiceController>) {
+        *self.voice.borrow_mut() = Some(voice);
+    }
+
+    /// A request was sent from `from`: true if its reply should be read aloud.
+    fn voice_request(&self, from: VoiceBox) -> bool {
+        self.voice
+            .borrow()
+            .as_ref()
+            .is_some_and(|v| v.request_started(from))
+    }
+
+    fn say(&self, ui: &AppWindow, text: &str) {
+        if let Some(v) = self.voice.borrow().as_ref() {
+            v.say(ui, text);
+        }
+    }
+
+    /// Mark the run that was just started as spoken.
+    fn speak_job(&self, speak: bool) {
+        if let Some(j) = self.job.borrow_mut().as_mut() {
+            j.speak = speak;
+        }
+    }
+
     fn settings(&self) -> (String, String) {
         let url = self
             .store
@@ -234,22 +282,105 @@ impl AssistantController {
         format!("LOCAL · {}", self.settings().1.to_uppercase())
     }
 
+    fn local_backend(&self) -> anyhow::Result<Backend> {
+        let (url, model) = self.settings();
+        Ok(Backend {
+            provider: Arc::new(OpenAiCompatible::ollama(&url)?),
+            route: self.local_route(),
+            model,
+            cloud: false,
+        })
+    }
+
+    /// Whether new conversations and the command-bar answer card use the cloud
+    /// model. Setting `assistant_default_mode`: "cloud" (the default while Ollama
+    /// isn't in use) or "local".
+    fn default_cloud(&self) -> bool {
+        self.store
+            .get_setting("assistant_default_mode")
+            .ok()
+            .flatten()
+            .is_none_or(|m| !m.trim().eq_ignore_ascii_case("local"))
+    }
+
+    /// The cloud model from Settings → AI & Models, or the notice to show when
+    /// it isn't set up. The key lives in the system keyring.
+    fn cloud_backend(&self) -> Result<Backend, String> {
+        let setting = |k: &str| self.store.get_setting(k).ok().flatten();
+        // config.toml wins: a Gemini key there means Gemini, with that key.
+        let file = crate::config::load().cloud;
+        let provider = match file {
+            Some(_) => "GEMINI".into(),
+            None => setting("cloud_provider")
+                .unwrap_or_else(|| "ANTHROPIC".into())
+                .trim()
+                .to_uppercase(),
+        };
+        let (default_model, prefix) = match provider.as_str() {
+            "ANTHROPIC" => (CLOUD_DEFAULT_MODEL, "claude"),
+            "GEMINI" => (ai::gemini::DEFAULT_MODEL, "gemini"),
+            _ => {
+                return Err(format!(
+                    "The cloud provider \"{provider}\" isn't supported, so nothing was sent. \
+                     Set the provider to ANTHROPIC or GEMINI in Settings → AI & Models, or \
+                     switch this conversation back to LOCAL."
+                ))
+            }
+        };
+        // A model left over from the other provider (e.g. a Claude model with
+        // GEMINI) would only fail, so it falls back to this provider's default.
+        let file_model = file.as_ref().and_then(|g| g.model.clone());
+        let model = file_model
+            .or_else(|| setting("cloud_model"))
+            .map(|m| m.trim().to_string())
+            .filter(|m| {
+                m.to_lowercase()
+                    .trim_start_matches("models/")
+                    .starts_with(prefix)
+            })
+            .unwrap_or_else(|| default_model.into());
+        let key = match file
+            .map(|g| Ok(Some(g.key)))
+            .unwrap_or_else(|| secrets::get_blocking("cloud-api-key"))
+        {
+            Ok(Some(k)) if !k.trim().is_empty() => k.trim().to_string(),
+            Ok(_) => return Err(CLOUD_NOT_SET_UP.into()),
+            Err(e) => {
+                tracing::warn!("reading the cloud API key failed: {e:#}");
+                return Err(format!(
+                    "The cloud API key couldn't be read from the system keyring, so nothing was sent. ({e:#})"
+                ));
+            }
+        };
+        let provider: Arc<dyn Provider> = match provider.as_str() {
+            "GEMINI" => Arc::new(Gemini::new(key).map_err(|e| format!("{e:#}"))?),
+            _ => Arc::new(Anthropic::new(key).map_err(|e| format!("{e:#}"))?),
+        };
+        Ok(Backend {
+            provider,
+            route: format!("CLOUD · {} · SENT OFF DEVICE", model.to_uppercase()),
+            model,
+            cloud: true,
+        })
+    }
+
     // -----------------------------------------------------------------------
     // Jobs
 
     /// Start a model run for `target`. Any run in progress is stopped first.
-    fn start(&self, ui: &AppWindow, target: Target, messages: Vec<Message>) {
+    fn start(&self, ui: &AppWindow, target: Target, messages: Vec<Message>, backend: Backend) {
         self.stop(ui);
         let id = self.next_id.get();
         self.next_id.set(id + 1);
-        let (url, model) = self.settings();
-        let provider = match OpenAiCompatible::ollama(&url) {
-            Ok(p) => p,
-            Err(e) => return self.show_error(ui, target, &format!("{e:#}")),
-        };
+        let Backend {
+            provider,
+            model,
+            route,
+            cloud,
+        } = backend;
         let tx = self.tx.clone();
         let handle = self.rt.spawn(async move {
-            let res = run_turn(&provider, &model, messages, id, &tx).await;
+            let res = run_turn(provider.as_ref(), &model, messages, id, &tx).await;
             let _ = tx.send((
                 id,
                 match res {
@@ -261,9 +392,11 @@ impl AssistantController {
         *self.job.borrow_mut() = Some(Job {
             id,
             target,
-            route: self.local_route(),
+            route,
+            cloud,
             text: String::new(),
             actions: Vec::new(),
+            speak: false,
             handle,
         });
         ui.global::<Chat>()
@@ -287,19 +420,46 @@ impl AssistantController {
                     }
                 } else {
                     let text = format!("{text} (stopped)");
-                    self.finish_chat(conv, row, &job.route, &text, &job.actions);
+                    self.finish_chat(conv, row, &job.route, job.cloud, &text, &job.actions);
                 }
             }
         }
     }
 
-    fn show_error(&self, ui: &AppWindow, target: Target, err: &str) {
+    fn show_error(&self, ui: &AppWindow, target: Target, err: &str, cloud: bool) {
         tracing::warn!("assistant: {err}");
         let unreachable = err.contains("can't reach") || err.contains("Connection refused");
-        if unreachable {
+        let msg = if cloud {
+            let status = if unreachable {
+                "UNREACHABLE"
+            } else if [
+                "401",
+                "authentication_error",
+                "API key not valid",
+                "API_KEY_INVALID",
+            ]
+            .iter()
+            .any(|s| err.contains(s))
+            {
+                // Anthropic answers a bad key with 401; Gemini with 400 "API key not valid".
+                "KEY REJECTED"
+            } else {
+                "ERROR"
+            };
+            ui.global::<Chat>().set_cloud_status(status.into());
+            ui.set_ai_cloud_status(status.into());
+            match status {
+                "UNREACHABLE" => {
+                    "The cloud model isn't reachable. Check the internet connection.".to_string()
+                }
+                "KEY REJECTED" => {
+                    "The cloud provider rejected the API key. Check it in Settings → AI & Models."
+                        .to_string()
+                }
+                _ => format!("The cloud model returned an error: {err}"),
+            }
+        } else if unreachable {
             ui.global::<Chat>().set_local_status("UNREACHABLE".into());
-        }
-        let msg = if unreachable {
             "The local model isn't reachable. Is the Ollama container running? (docker ps --filter name=ollama)".to_string()
         } else {
             format!("Something went wrong: {err}")
@@ -333,12 +493,20 @@ impl AssistantController {
     }
 
     /// Save a finished reply and settle its transcript row.
-    fn finish_chat(&self, conv: i64, row: usize, route: &str, text: &str, actions: &[String]) {
+    fn finish_chat(
+        &self,
+        conv: i64,
+        row: usize,
+        route: &str,
+        cloud: bool,
+        text: &str,
+        actions: &[String],
+    ) {
         let (utc, _) = now();
         let actions = actions.join("  ·  ");
         if let Err(e) = self
             .store
-            .add_message(conv, "assistant", text, route, false, &actions, utc)
+            .add_message(conv, "assistant", text, route, cloud, &actions, utc)
         {
             tracing::error!("saving reply failed: {e:#}");
         }
@@ -356,11 +524,11 @@ impl AssistantController {
     // Command-bar answer card
 
     pub fn ask(&self, ui: &AppWindow, question: &str) {
+        let speak = self.voice_request(VoiceBox::Dash);
         let d = ui.global::<Dash>();
         d.set_answer_visible(true);
         d.set_answer_busy(true);
         d.set_answer_question(question.into());
-        d.set_answer_route(self.local_route().into());
         d.set_answer_text("".into());
         d.set_answer_actions("".into());
         d.set_answer_can_undo(false);
@@ -374,7 +542,25 @@ impl AssistantController {
             history.push(Message::user(question));
         }
         messages.push(Message::user(question));
-        self.start(ui, Target::Card, messages);
+        let backend = if self.default_cloud() {
+            match self.cloud_backend() {
+                Ok(b) => b,
+                Err(notice) => {
+                    d.set_answer_route("CLOUD · NOT SENT".into());
+                    d.set_answer_busy(false);
+                    d.set_answer_text(notice.into());
+                    return;
+                }
+            }
+        } else {
+            match self.local_backend() {
+                Ok(b) => b,
+                Err(e) => return self.show_error(ui, Target::Card, &format!("{e:#}"), false),
+            }
+        };
+        d.set_answer_route(backend.route.as_str().into());
+        self.start(ui, Target::Card, messages, backend);
+        self.speak_job(speak);
         d.set_answer_busy(true); // `start` stopped any earlier run, which clears this
     }
 
@@ -422,12 +608,13 @@ impl AssistantController {
     fn new_conversation(&self, ui: &AppWindow) {
         self.stop(ui);
         self.current.set(None);
-        self.new_is_cloud.set(false);
+        let cloud = self.default_cloud();
+        self.new_is_cloud.set(cloud);
         self.messages.set_vec(Vec::new());
         let chat = ui.global::<Chat>();
         chat.set_current_id(-1);
         chat.set_current_title("New conversation".into());
-        chat.set_cloud(false);
+        chat.set_cloud(cloud);
     }
 
     fn select(&self, ui: &AppWindow, id: i64) {
@@ -507,6 +694,7 @@ impl AssistantController {
         if text.is_empty() {
             return;
         }
+        let speak = self.voice_request(VoiceBox::Chat);
         self.stop(ui);
         let chat = ui.global::<Chat>();
         chat.set_input("".into());
@@ -570,18 +758,40 @@ impl AssistantController {
                 self.dash.request_google_sync();
             }
             self.reload_conversations(ui);
+            if speak {
+                self.say(ui, &reply);
+            }
             return;
         }
 
-        // 2. CLOUD conversations: no cloud provider yet, so nothing is sent.
-        if chat.get_cloud() {
-            save("notice", CLOUD_NOT_SET_UP, "", "");
-            self.push_row("notice", CLOUD_NOT_SET_UP, "", "", false, false);
-            self.reload_conversations(ui);
-            return;
-        }
+        // 2. Pick the model: LOCAL, or CLOUD only if the user switched this
+        //    conversation to it. A CLOUD conversation that isn't set up sends nothing.
+        let backend = if chat.get_cloud() {
+            match self.cloud_backend() {
+                Ok(b) => b,
+                Err(notice) => {
+                    save("notice", &notice, "", "");
+                    self.push_row("notice", &notice, "", "", false, false);
+                    self.reload_conversations(ui);
+                    return;
+                }
+            }
+        } else {
+            match self.local_backend() {
+                Ok(b) => b,
+                Err(e) => {
+                    let row = self.push_row("assistant", "", "", "", false, true);
+                    return self.show_error(
+                        ui,
+                        Target::Chat { conv, row },
+                        &format!("{e:#}"),
+                        false,
+                    );
+                }
+            }
+        };
 
-        // 3. The local model, with recent history.
+        // 3. The model, with recent history.
         let history: Vec<Message> = self
             .store
             .messages(conv)
@@ -597,9 +807,14 @@ impl AssistantController {
         let mut messages = vec![Message::system(system_prompt())];
         messages.extend(history.into_iter().skip(skip));
 
-        let row = self.push_row("assistant", "", &self.local_route(), "", false, true);
+        let row = self.push_row("assistant", "", &backend.route, "", false, true);
+        if let Some(mut r) = self.messages.row_data(row) {
+            r.cloud = backend.cloud; // marks the reply as sent off device
+            self.messages.set_row_data(row, r);
+        }
         self.reload_conversations(ui);
-        self.start(ui, Target::Chat { conv, row }, messages);
+        self.start(ui, Target::Chat { conv, row }, messages, backend);
+        self.speak_job(speak);
     }
 
     // -----------------------------------------------------------------------
@@ -715,8 +930,21 @@ impl AssistantController {
                 Event::Done => {
                     let job = self.job.borrow_mut().take().expect("job");
                     ui.global::<Chat>().set_busy(false);
-                    ui.global::<Chat>().set_local_status("READY".into());
+                    if job.cloud {
+                        ui.global::<Chat>().set_cloud_status("READY".into());
+                        ui.set_ai_cloud_status("READY".into());
+                    } else {
+                        ui.global::<Chat>().set_local_status("READY".into());
+                    }
                     let text = job.text.trim().to_string();
+                    if job.speak {
+                        let said = if text.is_empty() {
+                            speakable(&job.actions.join(". "))
+                        } else {
+                            text.clone()
+                        };
+                        self.say(ui, &said);
+                    }
                     match job.target {
                         Target::Card => {
                             let d = ui.global::<Dash>();
@@ -739,14 +967,14 @@ impl AssistantController {
                             } else {
                                 text
                             };
-                            self.finish_chat(conv, row, &job.route, &text, &job.actions);
+                            self.finish_chat(conv, row, &job.route, job.cloud, &text, &job.actions);
                             self.reload_conversations(ui);
                         }
                     }
                 }
                 Event::Error(e) => {
                     let job = self.job.borrow_mut().take().expect("job");
-                    self.show_error(ui, job.target, &e);
+                    self.show_error(ui, job.target, &e, job.cloud);
                 }
             }
         }
@@ -805,36 +1033,54 @@ fn json_tool_call(text: &str) -> Option<(String, serde_json::Value)> {
     Some((name, args))
 }
 
-/// Stream one model reply. Returns (text, tool calls).
+/// One streamed model reply.
+struct Reply {
+    text: String,
+    calls: Vec<ToolCall>,
+    /// The provider's own content blocks, replayed in the next round (Anthropic).
+    blocks: Option<serde_json::Value>,
+}
+
+/// Stream one model reply.
 async fn stream_reply(
-    provider: &OpenAiCompatible,
+    provider: &dyn Provider,
     model: &str,
     messages: &[Message],
     tools: &[ai::ToolSpec],
     id: u64,
     tx: &mpsc::Sender<(u64, Event)>,
-) -> anyhow::Result<(String, Vec<ToolCall>)> {
+) -> anyhow::Result<Reply> {
     let mut stream = provider.chat(model, messages, tools).await?;
-    let mut text = String::new();
-    let mut calls = Vec::new();
+    let mut reply = Reply {
+        text: String::new(),
+        calls: Vec::new(),
+        blocks: None,
+    };
     while let Some(chunk) = stream.next().await {
         match chunk? {
             Chunk::Text(t) => {
-                text.push_str(&t);
+                reply.text.push_str(&t);
                 let _ = tx.send((id, Event::Text(t)));
             }
-            Chunk::ToolCall(c) => calls.push(c),
-            Chunk::Done(_) => break,
+            Chunk::ToolCall(c) => reply.calls.push(c),
+            Chunk::Blocks(b) => reply.blocks = Some(b),
+            Chunk::Done(stop) => {
+                if stop == StopReason::Refusal && reply.text.trim().is_empty() {
+                    reply.text = REFUSED.into();
+                    let _ = tx.send((id, Event::Text(REFUSED.into())));
+                }
+                break;
+            }
         }
     }
-    Ok((text, calls))
+    Ok(reply)
 }
 
 /// One question: stream the reply, run any tool calls, then either show the
 /// app's own confirmations (actions) or let the model answer from the results
 /// (lookups). Repeats for at most `MAX_STEPS` rounds.
 async fn run_turn(
-    provider: &OpenAiCompatible,
+    provider: &dyn Provider,
     model: &str,
     mut messages: Vec<Message>,
     id: u64,
@@ -842,8 +1088,11 @@ async fn run_turn(
 ) -> anyhow::Result<()> {
     let specs = tools::specs();
     for _ in 0..MAX_STEPS {
-        let (mut text, mut calls) =
-            stream_reply(provider, model, &messages, &specs, id, tx).await?;
+        let Reply {
+            mut text,
+            mut calls,
+            mut blocks,
+        } = stream_reply(provider, model, &messages, &specs, id, tx).await?;
 
         if calls.is_empty() {
             let Some((name, args)) = json_tool_call(&text) else {
@@ -858,6 +1107,7 @@ async fn run_turn(
                     args,
                 });
                 text.clear();
+                blocks = None; // the call was recovered from text, not the provider's own
             } else {
                 // It invented a tool; ask again with no tools offered.
                 tracing::info!(tool = %name, "model invented a tool; retrying without tools");
@@ -866,7 +1116,7 @@ async fn run_turn(
             }
         }
 
-        messages.push(Message::assistant(text, calls.clone()));
+        messages.push(Message::assistant(text, calls.clone()).with_blocks(blocks));
         let mut says = Vec::new();
         let mut all_said = true;
         for call in calls {
@@ -969,8 +1219,6 @@ mod tests {
         assert!(done.iter().any(|d| d.starts_with("TIMER")), "{done:?}");
         let (_, done) = ask("remind me tomorrow at 9 am to call the bank");
         assert!(done.iter().any(|d| d.starts_with("REMINDER")), "{done:?}");
-        let (_, done) = ask("wake me up at 6:30 am on weekdays");
-        assert!(done.iter().any(|d| d.starts_with("ALARM")), "{done:?}");
         let (text, _) = ask("what timers and reminders do I have?");
         assert!(!text.trim().is_empty());
         let (text, done) = ask("how many teaspoons are in a tablespoon?");
@@ -992,15 +1240,6 @@ mod tests {
                 .unwrap()
                 .iter()
                 .map(|r| (&r.text, r.due_date, r.due_time))
-                .collect::<Vec<_>>()
-        );
-        println!(
-            "alarms: {:?}",
-            store
-                .alarms()
-                .unwrap()
-                .iter()
-                .map(|a| (a.time_local, a.days))
                 .collect::<Vec<_>>()
         );
     }

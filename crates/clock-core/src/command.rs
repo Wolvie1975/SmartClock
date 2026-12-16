@@ -3,15 +3,13 @@
 //! Runs before any model. `None` means "not a clock command" → send to the AI router.
 //!
 //! Time rules:
-//! - An hour with no AM/PM ("at 5", "wake me at 7") means the *next* time that
+//! - An hour with no AM/PM ("at 5", "remind me at 7") means the *next* time that
 //!   o'clock comes round: 5 AM if it's before 5 AM now, otherwise 5 PM, otherwise
 //!   tomorrow 5 AM. "12am" is midnight, "12pm" is noon.
 //! - On an explicit future date ("tomorrow at 3"), an hour with no AM/PM is read as
 //!   daytime: 7–11 → AM, 12 and 1–6 → PM.
-//! - A repeating alarm with no AM/PM ("alarm 6:45 weekdays") reads 4–11 as AM and
-//!   12 and 1–3 as PM.
 //! - Two-digit hours with a leading zero ("07:00") and hours 0 or 13–23 are 24-hour.
-//! - An alarm with no days is one-off (`days == ONCE`).
+//! - A countdown date with no year ("dec 25") is the next one, today included.
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Weekday};
 use std::time::Duration;
@@ -22,10 +20,14 @@ pub enum Command {
         name: Option<String>,
         duration: Duration,
     },
-    AddAlarm {
-        time: NaiveTime,
-        days: u8,
-        label: Option<String>,
+    /// A day countdown. `date` is the next day it counts down to.
+    AddCountdown {
+        name: String,
+        date: NaiveDate,
+        yearly: bool,
+    },
+    RemoveCountdown {
+        target: CountdownTarget,
     },
     AddReminder {
         text: String,
@@ -38,26 +40,17 @@ pub enum Command {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CountdownTarget {
+    Named(String),
+    All,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimerTarget {
     /// "cancel timer": the most recently started one.
     Latest,
     Named(String),
     All,
-}
-
-/// Alarm day bitmask, Mon = 1 … Sun = 64 (matches the `alarms.days` column).
-pub mod days {
-    pub const ONCE: u8 = 0;
-    pub const MON: u8 = 1;
-    pub const TUE: u8 = 2;
-    pub const WED: u8 = 4;
-    pub const THU: u8 = 8;
-    pub const FRI: u8 = 16;
-    pub const SAT: u8 = 32;
-    pub const SUN: u8 = 64;
-    pub const WEEKDAYS: u8 = 31;
-    pub const WEEKENDS: u8 = 96;
-    pub const EVERY_DAY: u8 = 127;
 }
 
 /// Parse one line of command-bar / assistant input.
@@ -69,12 +62,14 @@ pub fn parse(input: &str, now: NaiveDateTime) -> Option<Command> {
     if starts_with(&lower, &["remind", "me"]) {
         return parse_reminder(&orig, &lower, now);
     }
-    if let Some(plen) = ALARM_PREFIXES
+    if let Some(plen) = COUNTDOWN_PREFIXES
         .iter()
         .find(|p| starts_with(&lower, p))
         .map(|p| p.len())
     {
-        return parse_alarm(&orig, &lower, plen, now);
+        if let Some(c) = parse_countdown(&orig, &lower, plen, now) {
+            return Some(c);
+        }
     }
     if CANCEL_VERBS.contains(&lower[0].as_str()) {
         return parse_cancel(&orig, &lower);
@@ -482,71 +477,153 @@ fn parse_reminder(orig: &[&str], lower: &[String], now: NaiveDateTime) -> Option
 }
 
 // ---------------------------------------------------------------------------
-// Alarms
+// Day countdowns
 
-const ALARM_PREFIXES: &[&[&str]] = &[
-    &["set", "an", "alarm"],
-    &["set", "alarm"],
-    &["add", "an", "alarm"],
-    &["add", "alarm"],
-    &["new", "alarm"],
-    &["alarm"],
-    &["wake", "me", "up"],
-    &["wake", "me"],
+const COUNTDOWN_PREFIXES: &[&[&str]] = &[
+    &["add", "a", "countdown"],
+    &["add", "countdown"],
+    &["new", "countdown"],
+    &["start", "a", "countdown"],
+    &["set", "a", "countdown"],
+    &["countdown"],
+    &["count", "down"],
+    &["days", "until"],
+    &["days", "till"],
+    &["days", "to"],
 ];
+const COUNTDOWN_FILLER: &[&str] = &["to", "until", "till", "for", "on", "the", "my", "of", "a"];
 
-fn parse_alarm(
+fn month(tok: &str) -> Option<u32> {
+    let t = tok.trim_end_matches(['.', ',']);
+    let names = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let full = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    (0..12)
+        .find(|&i| t == names[i] || t == full[i] || (i == 8 && t == "sept"))
+        .map(|i| i as u32 + 1)
+}
+
+/// "25", "25th", "3rd", "1st", "22nd" → the day of the month.
+fn day_of_month(tok: &str) -> Option<u32> {
+    let t = tok.trim_end_matches(',');
+    let digits = t
+        .strip_suffix("st")
+        .or_else(|| t.strip_suffix("nd"))
+        .or_else(|| t.strip_suffix("rd"))
+        .or_else(|| t.strip_suffix("th"))
+        .unwrap_or(t);
+    digits.parse().ok().filter(|d| (1..=31).contains(d))
+}
+
+fn year(tok: Option<&String>) -> Option<i32> {
+    let t = tok?.trim_end_matches(',');
+    (t.len() == 4).then(|| t.parse().ok()).flatten()
+}
+
+/// A date at `t[0]`: "dec 25", "december 25th, 2027", "25 dec", "25th of december",
+/// "12/25", "6/3/2027", "2027-06-03". Returns month, day, year if given, tokens used.
+fn date_at(t: &[String]) -> Option<(u32, u32, Option<i32>, usize)> {
+    let first = t.first()?;
+    if let Ok(d) = NaiveDate::parse_from_str(first, "%Y-%m-%d") {
+        return Some((d.month(), d.day(), Some(d.year()), 1));
+    }
+    let parts: Vec<&str> = first.split('/').collect();
+    if (2..=3).contains(&parts.len()) {
+        let m: u32 = parts[0].parse().ok().filter(|m| (1..=12).contains(m))?;
+        let d = day_of_month(parts[1])?;
+        let y = match parts.get(2) {
+            Some(y) if y.len() == 4 => Some(y.parse().ok()?),
+            Some(y) if y.len() == 2 => Some(2000 + y.parse::<i32>().ok()?),
+            Some(_) => return None,
+            None => None,
+        };
+        return Some((m, d, y, 1));
+    }
+    if let Some(m) = month(first) {
+        let d = day_of_month(t.get(1)?)?;
+        let y = year(t.get(2));
+        return Some((m, d, y, 2 + y.is_some() as usize));
+    }
+    let d = day_of_month(first)?;
+    let of = usize::from(t.get(1).is_some_and(|w| w == "of"));
+    let m = month(t.get(1 + of)?)?;
+    let y = year(t.get(2 + of));
+    Some((m, d, y, 2 + of + y.is_some() as usize))
+}
+
+fn parse_countdown(
     orig: &[&str],
     lower: &[String],
     plen: usize,
     now: NaiveDateTime,
 ) -> Option<Command> {
-    let mut i = plen;
-    while matches!(lower.get(i).map(String::as_str), Some("for" | "at")) {
-        i += 1;
-    }
-    let (spec, n) = parse_time(lower.get(i..)?)?;
-    i += n;
-
-    let mut d = days::ONCE;
-    let mut label = Vec::new();
-    let mut k = i;
+    let mut date = None;
+    let mut yearly = None;
+    let mut name = Vec::new();
+    let mut k = plen;
     while k < lower.len() {
-        match lower[k].as_str() {
-            "on" | "and" | "&" | "," | "every" if lower.get(k + 1).is_none_or(|n| n != "day") => {}
-            "every" => {
-                d = days::EVERY_DAY;
-                k += 1;
+        if date.is_none() {
+            if let Some((m, d, y, n)) = date_at(&lower[k..]) {
+                date = Some((m, d, y));
+                k += n;
+                continue;
             }
-            "daily" | "everyday" => d |= days::EVERY_DAY,
-            "weekdays" | "weekday" => d |= days::WEEKDAYS,
-            "weekends" | "weekend" => d |= days::WEEKENDS,
-            t => match weekday(t) {
-                Some(wd) => d |= 1 << wd.num_days_from_monday(),
-                None => label.push(k),
-            },
+        }
+        let two = lower.get(k + 1).map(String::as_str);
+        match (lower[k].as_str(), two) {
+            ("every" | "each", Some("year")) => {
+                yearly = Some(true);
+                k += 2;
+                continue;
+            }
+            ("one", Some("time" | "off")) => {
+                yearly = Some(false);
+                k += 2;
+                continue;
+            }
+            ("yearly" | "annually" | "annual", _) => yearly = Some(true),
+            ("once" | "one-off" | "one-time", _) => yearly = Some(false),
+            (w, _) if COUNTDOWN_FILLER.contains(&w) => {}
+            _ => name.push(k),
         }
         k += 1;
     }
-
-    let time = match spec {
-        TimeSpec::Exact(t) => t,
-        // A repeating alarm has no single "next" time: read 4–11 as AM, 12–3 as PM.
-        TimeSpec::Ambiguous { hour12, minute } if d != days::ONCE => {
-            let (am, pm) = am_pm(hour12, minute);
-            if (4..=11).contains(&hour12) {
-                am
-            } else {
-                pm
-            }
+    let (m, d, y) = date?;
+    if name.is_empty() {
+        return None;
+    }
+    let today = now.date();
+    let date = match y {
+        Some(y) => NaiveDate::from_ymd_opt(y, m, d)?,
+        // Check the day exists (29 February counts), then take the next one.
+        None => {
+            NaiveDate::from_ymd_opt(2028, m, d)?;
+            crate::model::next_yearly(m, d, today)
         }
-        amb => resolve_next(amb, now).time(),
     };
-    let label = (!label.is_empty()).then(|| capitalize(&join(orig, label)));
-    Some(Command::AddAlarm {
-        time,
-        days: d,
-        label,
+    let name = join(orig, name)
+        .split(' ')
+        .map(capitalize)
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(Command::AddCountdown {
+        name,
+        date,
+        yearly: yearly.unwrap_or(false),
     })
 }
 
@@ -556,6 +633,9 @@ fn parse_alarm(
 const CANCEL_VERBS: &[&str] = &["cancel", "stop", "delete", "remove", "clear", "kill", "end"];
 
 fn parse_cancel(orig: &[&str], lower: &[String]) -> Option<Command> {
+    if lower.iter().any(|t| t == "countdown" || t == "countdowns") {
+        return parse_remove_countdown(orig, lower);
+    }
     let plural = lower.iter().any(|t| t == "timers");
     if !plural && !lower.iter().any(|t| t == "timer") {
         return None;
@@ -576,6 +656,32 @@ fn parse_cancel(orig: &[&str], lower: &[String]) -> Option<Command> {
         TimerTarget::Named(capitalize(&join(orig, words)))
     };
     Some(Command::CancelTimer { target })
+}
+
+fn parse_remove_countdown(orig: &[&str], lower: &[String]) -> Option<Command> {
+    let words: Vec<usize> = (1..lower.len())
+        .filter(|&k| {
+            !matches!(
+                lower[k].as_str(),
+                "countdown" | "countdowns" | "the" | "my" | "a" | "all" | "for" | "to"
+            )
+        })
+        .collect();
+    let plural = lower.iter().any(|t| t == "countdowns");
+    let target = if lower.iter().any(|t| t == "all") || (plural && words.is_empty()) {
+        CountdownTarget::All
+    } else if words.is_empty() {
+        return None;
+    } else {
+        CountdownTarget::Named(
+            join(orig, words)
+                .split(' ')
+                .map(capitalize)
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
+    };
+    Some(Command::RemoveCountdown { target })
 }
 
 const QUESTION_WORDS: &[&str] = &[
@@ -606,7 +712,6 @@ fn parse_timer(orig: &[&str], lower: &[String]) -> Option<Command> {
 
 #[cfg(test)]
 mod tests {
-    use super::days::*;
     use super::*;
 
     /// Friday 13 November 2026.
@@ -627,13 +732,6 @@ mod tests {
         Some(Command::StartTimer {
             name: name.map(Into::into),
             duration,
-        })
-    }
-    fn alarm(h: u32, m: u32, days: u8, label: Option<&str>) -> Option<Command> {
-        Some(Command::AddAlarm {
-            time: hm(h, m),
-            days,
-            label: label.map(Into::into),
         })
     }
     fn reminder(text: &str, date: Option<NaiveDate>, time: Option<(u32, u32)>) -> Option<Command> {
@@ -683,73 +781,90 @@ mod tests {
         assert_eq!(p("20m"), None);
     }
 
-    // --- alarms ---
+    // --- day countdowns ---
 
-    #[test]
-    fn alarm_basic_forms() {
-        assert_eq!(p("alarm 7am"), alarm(7, 0, ONCE, None));
-        assert_eq!(p("alarm 6:45 weekdays"), alarm(6, 45, WEEKDAYS, None));
-        assert_eq!(p("alarm 7 am"), alarm(7, 0, ONCE, None));
-        assert_eq!(p("alarm 7 a.m."), alarm(7, 0, ONCE, None));
-        assert_eq!(p("alarm 17:30"), alarm(17, 30, ONCE, None));
-        assert_eq!(p("alarm 07:00"), alarm(7, 0, ONCE, None));
+    fn countdown(name: &str, (y, m, d): (i32, u32, u32), yearly: bool) -> Option<Command> {
+        Some(Command::AddCountdown {
+            name: name.into(),
+            date: NaiveDate::from_ymd_opt(y, m, d).unwrap(),
+            yearly,
+        })
     }
 
     #[test]
-    fn alarm_noon_midnight_12() {
-        assert_eq!(p("alarm 12am"), alarm(0, 0, ONCE, None));
-        assert_eq!(p("alarm 12pm"), alarm(12, 0, ONCE, None));
-        assert_eq!(p("alarm midnight"), alarm(0, 0, ONCE, None));
-        assert_eq!(p("alarm noon"), alarm(12, 0, ONCE, None));
-    }
-
-    #[test]
-    fn alarm_ambiguous_hour_is_next_occurrence() {
-        // 10:30 AM now → next 7 o'clock is 7 PM.
-        assert_eq!(p("wake me at 7"), alarm(19, 0, ONCE, None));
-        assert_eq!(p("alarm 7:30"), alarm(19, 30, ONCE, None));
-        // 10:30 PM now → next 7 o'clock is 7 AM.
+    fn countdown_forms() {
+        let xmas = countdown("Christmas", (2026, 12, 25), false);
+        assert_eq!(p("countdown christmas dec 25"), xmas);
+        assert_eq!(p("countdown to christmas on december 25th"), xmas);
+        assert_eq!(p("days until christmas 25 dec"), xmas);
+        assert_eq!(p("countdown christmas 25th of december"), xmas);
+        assert_eq!(p("countdown christmas 12/25"), xmas);
         assert_eq!(
-            parse("wake me up at 7", at(22, 30)),
-            alarm(7, 0, ONCE, None)
+            p("countdown christmas dec 25 yearly"),
+            countdown("Christmas", (2026, 12, 25), true)
+        );
+        assert_eq!(
+            p("countdown to mom's birthday on march 9th every year"),
+            countdown("Mom's Birthday", (2027, 3, 9), true)
         );
     }
 
     #[test]
-    fn alarm_days_and_labels() {
+    fn countdown_years_and_past_days() {
+        // Already passed this year (it's 13 Nov): next year.
         assert_eq!(
-            p("set an alarm for 6:30 am on weekends"),
-            alarm(6, 30, WEEKENDS, None)
+            p("days until vacation june 3"),
+            countdown("Vacation", (2027, 6, 3), false)
         );
         assert_eq!(
-            p("alarm 7am mon wed fri"),
-            alarm(7, 0, MON | WED | FRI, None)
+            p("countdown trip 6/3/2027 once"),
+            countdown("Trip", (2027, 6, 3), false)
         );
         assert_eq!(
-            p("alarm 7am mon, wed, fri"),
-            alarm(7, 0, MON | WED | FRI, None)
+            p("countdown launch 2027-01-15"),
+            countdown("Launch", (2027, 1, 15), false)
         );
         assert_eq!(
-            p("alarm 7am on tuesdays and thursdays"),
-            alarm(7, 0, TUE | THU, None)
+            p("countdown wedding sept 12, 2027"),
+            countdown("Wedding", (2027, 9, 12), false)
         );
-        assert_eq!(p("alarm 7am daily"), alarm(7, 0, EVERY_DAY, None));
-        assert_eq!(p("alarm 7am every day"), alarm(7, 0, EVERY_DAY, None));
-        assert_eq!(p("alarm 7am every sunday"), alarm(7, 0, SUN, None));
+        // Today counts.
         assert_eq!(
-            p("alarm 5:30am gym weekdays"),
-            alarm(5, 30, WEEKDAYS, Some("Gym"))
+            p("countdown payday nov 13"),
+            countdown("Payday", (2026, 11, 13), false)
         );
-        assert_eq!(p("alarm 2 weekends"), alarm(14, 0, WEEKENDS, None));
     }
 
     #[test]
-    fn not_alarms() {
-        assert_eq!(p("alarm"), None);
-        assert_eq!(p("alarm 25:00"), None);
-        assert_eq!(p("alarm 7:75"), None);
-        assert_eq!(p("alarm 13pm"), None);
-        assert_eq!(p("alarm soon"), None);
+    fn not_countdowns() {
+        assert_eq!(p("countdown christmas"), None); // no date
+        assert_eq!(p("countdown dec 25"), None); // no name
+        assert_eq!(p("countdown party feb 30"), None);
+        assert_eq!(p("countdown party 13/40"), None);
+    }
+
+    #[test]
+    fn remove_countdowns() {
+        let named = |n: &str| {
+            Some(Command::RemoveCountdown {
+                target: CountdownTarget::Named(n.into()),
+            })
+        };
+        assert_eq!(p("remove countdown christmas"), named("Christmas"));
+        assert_eq!(p("delete the christmas countdown"), named("Christmas"));
+        assert_eq!(
+            p("clear all countdowns"),
+            Some(Command::RemoveCountdown {
+                target: CountdownTarget::All
+            })
+        );
+        assert_eq!(p("remove countdown"), None);
+        assert_eq!(
+            p("countdown timer 5 min"),
+            timer(Some("Countdown"), mins(5))
+        );
+        // Timers are unaffected.
+        assert_eq!(p("cancel timer"), cancel(TimerTarget::Latest));
     }
 
     // --- reminders ---

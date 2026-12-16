@@ -287,7 +287,7 @@ fn sse_stream(resp: reqwest::Response) -> ChunkStream {
     .boxed()
 }
 
-async fn check(resp: reqwest::Response) -> anyhow::Result<reqwest::Response> {
+pub(crate) async fn check_resp(resp: reqwest::Response) -> anyhow::Result<reqwest::Response> {
     let status = resp.status();
     if status.is_success() {
         return Ok(resp);
@@ -327,7 +327,7 @@ impl Provider for OpenAiCompatible {
             .send()
             .await
             .with_context(|| format!("can't reach {}", self.base))?;
-        Ok(sse_stream(check(resp).await?))
+        Ok(sse_stream(check_resp(resp).await?))
     }
 
     async fn test(&self) -> anyhow::Result<()> {
@@ -341,7 +341,7 @@ impl Provider for OpenAiCompatible {
             .send()
             .await
             .with_context(|| format!("can't reach {}", self.base))?;
-        let v: Value = check(resp).await?.json().await?;
+        let v: Value = check_resp(resp).await?.json().await?;
         Ok(v["data"]
             .as_array()
             .map(|a| {

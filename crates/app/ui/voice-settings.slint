@@ -1,0 +1,255 @@
+import { Theme } from "theme.slint";
+import { Label } from "widgets/label.slint";
+import { TextButton, Check } from "widgets/controls.slint";
+import { Voice } from "state.slint";
+
+// A label column, then the row's controls.
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 12 * Theme.u;
+    Label {
+        width: Theme.deck ? 220 * Theme.u : 130 * Theme.u;
+        text: root.label;
+        vertical-alignment: center;
+    }
+    @children
+}
+
+component Meter inherits VerticalLayout {
+    in property <float> level;
+    alignment: center;
+    HorizontalLayout {
+        height: 22 * Theme.u;
+        spacing: 3 * Theme.u;
+        for i in 20: Rectangle {
+            width: 6 * Theme.u;
+            border-radius: 1 * Theme.u;
+            background: i < root.level * 20 ? Theme.accent-fill : Theme.line;
+        }
+    }
+}
+
+// Settings → VOICE & MIC. Picks write to the Voice global; SAVE SETTINGS stores them.
+export component VoiceSettings inherits Rectangle {
+    callback edited();
+
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.panel;
+    border-radius: 8 * Theme.u;
+
+    init => { Voice.refresh(); }
+
+    VerticalLayout {
+        padding: 20 * Theme.u;
+        spacing: 16 * Theme.u;
+        Label { text: "VOICE & MIC"; }
+
+        HorizontalLayout {
+            spacing: 8 * Theme.u;
+            Check {
+                checked: Voice.pick-ptt;
+                toggled => {
+                    Voice.pick-ptt = !Voice.pick-ptt;
+                    root.edited();
+                }
+            }
+            Label {
+                text: Theme.deck ? "PUSH-TO-TALK · MIC BUTTONS" : "PUSH-TO-TALK · MIC BUTTONS, AND HOLD SPACE WHILE THE BOX IS EMPTY";
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+        }
+
+        Row {
+            label: "MICROPHONE";
+            TextButton {
+                text: "SYSTEM DEFAULT";
+                primary: Voice.pick-mic == "";
+                clicked => { Voice.pick-mic = ""; root.edited(); }
+            }
+            for m in Voice.mics: TextButton {
+                text: m.name;
+                primary: Voice.pick-mic == m.id;
+                clicked => { Voice.pick-mic = m.id; root.edited(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Row {
+            label: "";
+            TextButton {
+                text: "TEST MIC";
+                clicked => { Voice.test-mic(); }
+            }
+            Meter { level: Voice.test-level; }
+            Label {
+                horizontal-stretch: 1;
+                text: Voice.mic-status;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        Row {
+            label: "SPEECH MODEL";
+            for s in [
+                { id: "tiny", name: "TINY · 75 MB" },
+                { id: "base", name: "BASE · 142 MB" },
+                { id: "small", name: "SMALL · 466 MB" },
+                { id: "medium", name: "MEDIUM · 1.5 GB" },
+            ]: TextButton {
+                text: s.name;
+                primary: Voice.pick-model == s.id;
+                clicked => {
+                    Voice.pick-model = s.id;
+                    Voice.refresh();
+                    root.edited();
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Row {
+            label: "LANGUAGE";
+            for l in [{ id: "en", name: "ENGLISH" }, { id: "auto", name: "ANY · AUTO DETECT" }]: TextButton {
+                text: l.name;
+                primary: Voice.pick-language == l.id;
+                clicked => {
+                    Voice.pick-language = l.id;
+                    Voice.refresh();
+                    root.edited();
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Row {
+            label: "";
+            Label {
+                horizontal-stretch: 1;
+                text: Voice.model-status;
+                color: Voice.model-ready ? Theme.accent-text : Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if !Voice.model-ready: TextButton {
+                text: "DOWNLOAD";
+                enabled: !Voice.model-busy;
+                clicked => { Voice.download(); }
+            }
+        }
+
+        Row {
+            label: "SPEAK REPLIES";
+            for o in [
+                { id: "off", name: "OFF" },
+                { id: "voice", name: "TO SPOKEN REQUESTS" },
+                { id: "all", name: "EVERY REPLY" },
+            ]: TextButton {
+                text: o.name;
+                primary: Voice.pick-speak == o.id;
+                clicked => { Voice.pick-speak = o.id; root.edited(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Row {
+            label: "VOICE";
+            TextButton {
+                text: "SYSTEM DEFAULT";
+                primary: Voice.pick-voice == "";
+                clicked => { Voice.pick-voice = ""; root.edited(); }
+            }
+            for v in Voice.voices: TextButton {
+                text: v.name;
+                primary: Voice.pick-voice == v.id;
+                clicked => { Voice.pick-voice = v.id; root.edited(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Row {
+            label: "SPEED";
+            for s in [{ id: "0.9", name: "SLOWER" }, { id: "1.0", name: "NORMAL" }, { id: "1.2", name: "FASTER" }]: TextButton {
+                text: s.name;
+                primary: Voice.pick-speed == s.id;
+                clicked => { Voice.pick-speed = s.id; root.edited(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            TextButton {
+                text: "TEST VOICE";
+                clicked => { Voice.test-voice(); }
+            }
+        }
+        if Voice.voice-status != "": Label {
+            text: Voice.voice-status;
+            color: Theme.text;
+        }
+
+        Rectangle { height: Theme.hairline; background: Theme.line; }
+        HorizontalLayout {
+            spacing: 8 * Theme.u;
+            Check {
+                checked: Voice.pick-wake;
+                toggled => {
+                    Voice.pick-wake = !Voice.pick-wake;
+                    root.edited();
+                }
+            }
+            Label {
+                text: "WAKE WORD · LISTEN FOR YOUR PHRASE, THEN TAKE A REQUEST";
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        Row {
+            label: "PHRASE";
+            if !Voice.wake-trained: TextButton {
+                text: Voice.wake-recording ? "LISTENING …" : "RECORD " + (Voice.wake-samples + 1) + " OF 3";
+                primary: !Voice.wake-recording;
+                enabled: !Voice.wake-recording;
+                clicked => { Voice.wake-record(); }
+            }
+            if Voice.wake-trained || Voice.wake-samples > 0: TextButton {
+                text: "RECORD AGAIN";
+                enabled: !Voice.wake-recording;
+                clicked => { Voice.wake-reset(); }
+            }
+            if Voice.wake-recording: Meter { level: Voice.test-level; }
+            Label {
+                horizontal-stretch: 1;
+                text: Voice.wake-status;
+                color: Voice.wake-trained ? Theme.accent-text : Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        Row {
+            label: "SENSITIVITY";
+            for s in [
+                { id: "low", name: "LOW · FEWER MISTAKES" },
+                { id: "normal", name: "NORMAL" },
+                { id: "high", name: "HIGH · HEARS MORE" },
+            ]: TextButton {
+                text: s.name;
+                primary: Voice.pick-sensitivity == s.id;
+                clicked => { Voice.pick-sensitivity = s.id; root.edited(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if Voice.wake-heard != "": Row {
+            label: "";
+            Label {
+                text: Voice.wake-heard;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: "Speech is turned into text on this device by Whisper; the audio never leaves it. The text lands in the box for you to check, then goes wherever typed text would: LOCAL or CLOUD. Replies are read aloud by the system voice, never during night dimming hours. For the wake word, pick two or three words you don't say often, like \"hey clock\", and say them the same way each time; the microphone then stays open on this device (LISTENING shows in the header), and after the chime your request is sent 3 seconds after it appears unless you press ESC or tap it.";
+            font-family: Theme.sans;
+            font-size: Theme.small(15);
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+}

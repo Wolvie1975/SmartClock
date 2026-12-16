@@ -1,7 +1,9 @@
 # Build Smart Clock in release mode and package it as a Windows installer in releases\.
 # Needs Inno Setup 6:  winget install JRSoftware.InnoSetup
+# and the voice build tools listed in windows-build-env.ps1 (MSVC, CMake, LLVM).
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
+. (Join-Path $PSScriptRoot 'windows-build-env.ps1')
 
 $iscc = @(
     (Get-Command iscc -ErrorAction SilentlyContinue).Source,

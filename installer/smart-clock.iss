@@ -51,5 +51,5 @@ Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: startup
 [Run]
 Filename: "{app}\{#AppExe}"; Parameters: "--windowed"; Description: "{cm:LaunchProgram,{#AppName}} (in a window)"; Flags: nowait postinstall skipifsilent unchecked
 
-; Uninstalling leaves %APPDATA%\smart-clock (alarms, reminders, settings) and the saved
+; Uninstalling leaves %APPDATA%\smart-clock (timers, reminders, countdowns, settings) and the saved
 ; keys in Credential Manager in place, like the Linux packages do.

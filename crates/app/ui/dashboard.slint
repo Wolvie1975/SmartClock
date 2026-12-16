@@ -2,8 +2,9 @@ import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { ClockFace } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
-import { TextButton, Toggle, Check } from "widgets/controls.slint";
-import { Dash, TimerRow, AlarmRow, ReminderRow, Leaf } from "state.slint";
+import { TextButton, Check } from "widgets/controls.slint";
+import { Dash, TimerRow, CountdownRow, ReminderRow, Leaf, Voice } from "state.slint";
+import { MicButton, VoiceStrip } from "widgets/voice.slint";
 import { WeatherPanel, DeckWeatherPanel } from "weather.slint";
 import { LeafColumn, DeckLeafPanel } from "widgets/leaf-column.slint";
 
@@ -109,48 +110,42 @@ component TimerItem inherits Rectangle {
     RowLine { y: root.height - 1px; }
 }
 
-component AlarmItem inherits Rectangle {
-    in property <AlarmRow> item;
+component CountdownItem inherits Rectangle {
+    in property <CountdownRow> item;
     height: 72 * Theme.u;
-    property <color> fg: item.enabled ? Theme.text : Theme.muted;
+    property <bool> today: item.unit == "";
 
     HorizontalLayout {
         spacing: 10 * Theme.u;
-        HorizontalLayout {
-            spacing: 6 * Theme.u;
-            alignment: start;
-            Text {
-                text: item.time;
-                font-family: Theme.mono;
-                font-size: Theme.value(34);
-                font-weight: 300;
-                color: root.fg;
-                vertical-alignment: center;
-            }
-            Label { text: item.ampm; color: root.fg; vertical-alignment: center; }
-        }
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
             spacing: 6 * Theme.u;
-            Label { text: item.days; }
-            if item.label != "": Text {
-                text: item.label;
-                font-size: Theme.small(15);
-                color: root.fg;
+            Text {
+                text: item.name;
+                font-family: Theme.sans;
+                font-size: Theme.body(18);
+                color: Theme.text;
                 overflow: elide;
             }
+            Label { text: item.date + " · " + item.repeat; overflow: elide; }
         }
-        Centered {
-            Toggle {
-                checked: item.enabled;
-                toggled => { Dash.alarm-toggle(item.id); }
+        HorizontalLayout {
+            spacing: 6 * Theme.u;
+            Text {
+                text: item.left;
+                font-family: Theme.mono;
+                font-size: root.today ? Theme.title(22) : Theme.value(34);
+                font-weight: root.today ? 500 : 300;
+                color: root.today ? Theme.accent-text : Theme.text;
+                vertical-alignment: center;
             }
+            if !root.today: Label { text: item.unit; vertical-alignment: center; }
         }
         Centered {
             TextButton {
                 text: "×";
-                clicked => { Dash.alarm-remove(item.id); }
+                clicked => { Dash.countdown-remove(item.id); }
             }
         }
     }
@@ -197,7 +192,7 @@ component ReminderItem inherits Rectangle {
 }
 
 // ---------------------------------------------------------------------------
-// Deck: one panel with Timers · Alarms · Reminders tabs (docs/DECK-REDESIGN-AGENT.md §4.3)
+// Deck: one panel with Timers · Days · Reminders tabs (docs/DECK-REDESIGN-AGENT.md §4.3)
 
 component DeckButton inherits TextButton {
     // Two bars drawn as shapes: the fonts have no reliable pause glyph.
@@ -212,28 +207,6 @@ component DeckButton inherits TextButton {
         height: 16 * Theme.u;
         background: Theme.text;
     }
-}
-
-// On/off switch, 80×44u.
-component DeckSwitch inherits Rectangle {
-    in property <bool> checked;
-    callback toggled();
-    width: 80 * Theme.u;
-    height: 44 * Theme.u;
-    border-radius: Theme.radius;
-    border-width: root.checked ? 0 : 2 * Theme.u;
-    border-color: Theme.muted;
-    background: root.checked ? Theme.accent-fill : transparent;
-    Rectangle {
-        width: 34 * Theme.u;
-        height: 34 * Theme.u;
-        y: 5 * Theme.u;
-        x: root.checked ? parent.width - self.width - 5 * Theme.u : 5 * Theme.u;
-        border-radius: 2 * Theme.u;
-        background: root.checked ? Theme.on-accent : Theme.muted;
-        animate x { duration: 120ms; }
-    }
-    TouchArea { clicked => { root.toggled(); } }
 }
 
 // Checkbox, 48×48u.
@@ -361,52 +334,43 @@ component DeckTimerRow inherits DeckRow {
     }
 }
 
-component DeckAlarmRow inherits DeckRow {
-    in property <AlarmRow> item;
-    property <color> fg: item.enabled ? Theme.text : Theme.muted;
+component DeckCountdownRow inherits DeckRow {
+    in property <CountdownRow> item;
+    property <bool> today: item.unit == "";
 
     HorizontalLayout {
         padding-left: 18 * Theme.u;
         padding-right: 8 * Theme.u;
         spacing: 8 * Theme.u;
-        HorizontalLayout {
-            width: 180 * Theme.u;
-            spacing: 8 * Theme.u;
-            alignment: start;
-            Text {
-                text: item.time;
-                font-family: Theme.mono;
-                font-size: 44 * Theme.u;
-                font-weight: 300;
-                color: root.fg;
-                vertical-alignment: center;
-            }
-            Label { text: item.ampm; color: root.fg; vertical-alignment: center; }
-        }
-        // Label over days; with no label, the days on one line.
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            if item.label != "": Text {
-                text: item.label;
+            Text {
+                text: item.name;
                 font-family: Theme.sans;
                 font-size: 28 * Theme.u;
-                color: root.fg;
+                color: Theme.text;
                 overflow: elide;
             }
-            Label { text: item.days; overflow: elide; }
+            Label { text: item.date + " · " + item.repeat; overflow: elide; }
         }
-        Centered {
-            DeckSwitch {
-                checked: item.enabled;
-                toggled => { Dash.alarm-toggle(item.id); }
+        HorizontalLayout {
+            spacing: 8 * Theme.u;
+            Text {
+                text: item.left;
+                font-family: Theme.mono;
+                font-size: root.today ? 32 * Theme.u : 44 * Theme.u;
+                font-weight: root.today ? 500 : 300;
+                color: root.today ? Theme.accent-text : Theme.text;
+                vertical-alignment: center;
             }
+            if !root.today: Label { text: item.unit; vertical-alignment: center; }
         }
-        Rectangle { width: 8 * Theme.u; }
+        Rectangle { width: 4 * Theme.u; }
         Centered {
             DeckButton {
                 text: "×";
-                clicked => { Dash.alarm-remove(item.id); }
+                clicked => { Dash.countdown-remove(item.id); }
             }
         }
     }
@@ -474,11 +438,11 @@ component DeckTabbedPanel inherits Rectangle {
             }
             DeckTab {
                 width: 240 * Theme.u;
-                name: "ALARMS";
-                count: Dash.alarms.length;
-                next: Dash.next-alarm;
-                active: Dash.tab == "alarms";
-                clicked => { Dash.tab-chosen("alarms"); }
+                name: "DAYS";
+                count: Dash.countdowns.length;
+                next: Dash.next-countdown;
+                active: Dash.tab == "days";
+                clicked => { Dash.tab-chosen("days"); }
             }
             DeckTab {
                 width: 240 * Theme.u;
@@ -502,7 +466,7 @@ component DeckTabbedPanel inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     text: "+";
                     clicked => {
-                        root.add(Dash.tab == "alarms" ? "alarm " : Dash.tab == "reminders" ? "remind me to " : "timer ");
+                        root.add(Dash.tab == "days" ? "countdown " : Dash.tab == "reminders" ? "remind me to " : "timer ");
                     }
                 }
             }
@@ -520,11 +484,11 @@ component DeckTabbedPanel inherits Rectangle {
                         Empty { text: "NONE · TRY “TEA TIMER 4M”"; }
                     }
                 }
-                if Dash.tab == "alarms": VerticalLayout {
-                    for a in Dash.alarms: DeckAlarmRow { item: a; }
-                    if Dash.alarms.length == 0: HorizontalLayout {
+                if Dash.tab == "days": VerticalLayout {
+                    for c in Dash.countdowns: DeckCountdownRow { item: c; }
+                    if Dash.countdowns.length == 0: HorizontalLayout {
                         padding-left: 18 * Theme.u;
-                        Empty { text: "NONE · TRY “ALARM 7AM WEEKDAYS”"; }
+                        Empty { text: "NONE · TRY “COUNTDOWN CHRISTMAS DEC 25 YEARLY”"; }
                     }
                 }
                 if Dash.tab == "reminders": VerticalLayout {
@@ -632,6 +596,9 @@ component CommandBar inherits Rectangle {
         input.focus();
         input.set-selection-offsets(999, 999);
     }
+    // A voice transcript landed in the box: focus it so ENTER sends it.
+    property <int> focus-tick: Voice.focus-dash;
+    changed focus-tick => { root.focus-input(); }
 
     HorizontalLayout {
         padding-left: 20 * Theme.u;
@@ -647,6 +614,8 @@ component CommandBar inherits Rectangle {
         }
         Rectangle {
             horizontal-stretch: 1;
+            // The hint must never run under the result or the buttons.
+            clip: true;
             input := TextInput {
                 width: parent.width;
                 height: parent.height;
@@ -662,16 +631,23 @@ component CommandBar inherits Rectangle {
                 edited => { Dash.activity(); }
             }
             Text {
-                visible: input.text == "";
+                // Hidden while a result shows: there's no room for both.
+                visible: input.text == "" && Dash.result == "";
                 x: 0;
+                width: parent.width;
                 height: parent.height;
+                overflow: elide;
                 text: Theme.deck
-                    ? "TIMER 20M · ALARM 7AM · OR ASK ANYTHING"
-                    : "TIMER 20M · ALARM 7AM WEEKDAYS · OR ASK ANYTHING";
+                    ? "TIMER 20M · COUNTDOWN XMAS DEC 25 · OR ASK"
+                    : "TIMER 20M · COUNTDOWN CHRISTMAS DEC 25 · OR ASK ANYTHING";
                 font-family: Theme.mono;
                 font-size: Theme.small(16);
                 color: Theme.muted;
                 vertical-alignment: center;
+            }
+            if Voice.phase != "idle" && Voice.target == "dash": VoiceStrip {
+                width: parent.width;
+                height: parent.height;
             }
         }
         // Deck: no BUILT-IN label, and the result elides so UNDO always fits.
@@ -707,6 +683,9 @@ component CommandBar inherits Rectangle {
                     clicked => { Dash.undo(); }
                 }
             }
+        }
+        if Voice.push-to-talk: Centered {
+            MicButton { target: "dash"; }
         }
     }
 }
@@ -795,7 +774,7 @@ export component Dashboard inherits Rectangle {
             markers: Dash.markers;
         }
 
-        // Timers · Alarms · Reminders · Leaf
+        // Timers · Days · Reminders · Leaf
         if !Theme.deck: HorizontalLayout {
             vertical-stretch: 1;
             spacing: 0;
@@ -818,16 +797,16 @@ export component Dashboard inherits Rectangle {
             Rectangle { width: Theme.hairline; background: Theme.line; }
             Column {
                 horizontal-stretch: 1;
-                title: "ALARMS";
-                count: Dash.alarms.length;
-                add => { root.prefill("alarm "); }
-                al := Flickable {
+                title: "DAYS";
+                count: Dash.countdowns.length;
+                add => { root.prefill("countdown "); }
+                cl := Flickable {
                     vertical-stretch: 1;
                     VerticalLayout {
-                        width: al.width;
+                        width: cl.width;
                         alignment: start;
-                        for a in Dash.alarms: AlarmItem { item: a; }
-                        if Dash.alarms.length == 0: Empty { text: "NONE · TRY “ALARM 7AM WEEKDAYS”"; }
+                        for c in Dash.countdowns: CountdownItem { item: c; }
+                        if Dash.countdowns.length == 0: Empty { text: "NONE · TRY “COUNTDOWN CHRISTMAS DEC 25”"; }
                     }
                 }
             }
@@ -854,7 +833,7 @@ export component Dashboard inherits Rectangle {
         }
 
         // Deck page (docs/DECK-REDESIGN-AGENT.md §4.1): clock 720 and weather 472 on top,
-        // Timers · Alarms · Reminders 800 and Leaf 400 below, all 300u tall.
+        // Timers · Days · Reminders 800 and Leaf 400 below, all 300u tall.
         if Theme.deck: HorizontalLayout {
             vertical-stretch: 1;
             min-height: 0;

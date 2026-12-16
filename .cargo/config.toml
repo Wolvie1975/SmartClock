@@ -2,3 +2,10 @@
 # Visual C++ Redistributable installed.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# whisper.cpp (built by whisper-rs-sys through CMake) must use the same static C
+# runtime, or the link fails. whisper-rs-sys passes CMAKE_* variables to CMake;
+# both are ignored by non-MSVC compilers.
+[env]
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"

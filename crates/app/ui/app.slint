@@ -4,15 +4,16 @@ import { IdleScreen } from "idle.slint";
 import { Dashboard } from "dashboard.slint";
 import { AssistantScreen } from "assistant.slint";
 import { SettingsScreen } from "settings.slint";
-import { TimerTakeover, AlarmTakeover, LeafTakeover } from "takeover.slint";
+import { TimerTakeover, LeafTakeover } from "takeover.slint";
 import { TextButton } from "widgets/controls.slint";
-import { Leaf } from "state.slint";
+import { Leaf, Chat, Dash, Voice, Talk } from "state.slint";
+import { TalkPanel } from "talk.slint";
 
 export { Theme }
-export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, Leaf, Display } from "state.slint";
+export { Dash, TimerRow, CountdownRow, ReminderRow, Marker, Ring, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, Leaf, Display, Voice, VoiceOption, Talk, TalkTurn, ConfigFile } from "state.slint";
 
 export enum Screen { idle, dashboard, assistant, settings }
-export enum Overlay { none, timer, alarm, leaf }
+export enum Overlay { none, timer, leaf }
 
 component Tab inherits Rectangle {
     in property <string> text;
@@ -52,7 +53,12 @@ export component AppWindow inherits Window {
             : min(self.width / 1920, self.height / 1080);
     }
 
-    init => { self.update-unit(); }
+    init => {
+        self.update-unit();
+        keys.focus();
+    }
+    // The old screen's text box is gone; keep keys (SPACE, ESC) reaching the window.
+    changed screen => { keys.focus(); }
     changed width => { self.update-unit(); }
     changed height => { self.update-unit(); }
 
@@ -108,99 +114,50 @@ export component AppWindow inherits Window {
     callback connect-calendar();
     callback disconnect-google();
 
-    // CLOSE asks once before quitting, because alarms stop when the app closes.
+    // CLOSE asks once before quitting, because timers stop ringing when the app closes.
     property <bool> confirm-close: false;
     // The Deck hides the tabs while confirming, so the short question fits.
     property <bool> deck-confirm: Theme.deck && root.confirm-close;
 
-    // Pointer activity anywhere in the window.
-    TouchArea {
-        changed mouse-x => { root.activity(); }
-        changed mouse-y => { root.activity(); }
-        pointer-event(e) => { root.activity(); }
-
-        if root.screen == Screen.idle: IdleScreen {
-            ampm: root.ampm;
-            clock-face: root.clock-face;
-            spoken-hour: root.spoken-hour;
-            spoken-minute: root.spoken-minute;
-            spoken-second: root.spoken-second;
-            hour: root.clock-hour;
-            minute: root.clock-minute;
-            second: root.clock-second;
-            date-label: root.date-label;
-            tz-label: root.tz-label;
-            week-label: root.week-label;
-            info-strip: root.info-strip;
-            day-progress: root.day-progress;
-            drift-x: root.drift-x;
-            drift-y: root.drift-y;
-            brightness: root.idle-brightness;
-            night-mode: root.night-mode;
-            dim-level: root.night-dim;
+    // SPACE is push-to-talk when this screen's box is empty (so typed spaces still work);
+    // ESC stops speech or cancels a recording. Captured before the focused text box sees them.
+    property <bool> space-talking: false;
+    keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if event.text == " " && root.space-talking {
+                return accept; // key repeat while held
+            }
+            if event.text == " " && Voice.push-to-talk && root.overlay == Overlay.none && !Talk.open
+                && root.screen != Screen.settings
+                && (root.screen == Screen.assistant ? Chat.input == "" : Dash.command == "") {
+                root.space-talking = true;
+                Voice.press("key");
+                return accept;
+            }
+            if event.text == Key.Escape && Voice.escape() {
+                return accept;
+            }
+            reject
+        }
+        capture-key-released(event) => {
+            if event.text == " " && root.space-talking {
+                root.space-talking = false;
+                Voice.release();
+                return accept;
+            }
+            reject
         }
 
-        if root.screen != Screen.idle: VerticalLayout {
-            // Header: tabs + theme toggle
-            Rectangle {
-                height: 64 * Theme.u;
-                // Everything sits in one layout so each control only covers its own area.
-                HorizontalLayout {
-                    padding-left: Theme.page-pad;
-                    padding-right: Theme.page-pad;
-                    spacing: 32 * Theme.u;
-                    Label { text: Theme.deck ? root.date-short : "SMART CLOCK"; color: Theme.text; vertical-alignment: center; }
-                    Rectangle { width: 32 * Theme.u; }
-                    if !root.deck-confirm: Tab { text: "DASHBOARD"; active: root.screen == Screen.dashboard; clicked => { root.screen = Screen.dashboard; } }
-                    if !root.deck-confirm: Tab { text: "ASSISTANT"; active: root.screen == Screen.assistant; clicked => { root.screen = Screen.assistant; } }
-                    if !root.deck-confirm: Tab { text: "SETTINGS";  active: root.screen == Screen.settings;  clicked => { root.screen = Screen.settings; } }
-                    Rectangle { horizontal-stretch: 1; }
-                    VerticalLayout {
-                        alignment: center;
-                        Tab {
-                            text: Theme.dark ? "LIGHT" : "DARK";
-                            active: false;
-                            clicked => { root.toggle-theme(); }
-                        }
-                    }
-                    if !root.confirm-close: VerticalLayout {
-                        alignment: center;
-                        Tab {
-                            text: "CLOSE";
-                            active: false;
-                            clicked => { root.confirm-close = true; }
-                        }
-                    }
-                    if root.confirm-close: HorizontalLayout {
-                        spacing: 20 * Theme.u;
-                        Label {
-                            text: Theme.deck ? "CLOSE? ALARMS WON’T RING" : "CLOSE THE CLOCK? ALARMS WON'T RING WHILE IT'S CLOSED";
-                            color: Theme.accent-text;
-                            vertical-alignment: center;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Tab {
-                                text: "CLOSE";
-                                active: true;
-                                clicked => { root.quit(); }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Tab {
-                                text: "CANCEL";
-                                active: false;
-                                clicked => { root.confirm-close = false; }
-                            }
-                        }
-                    }
-                }
-                Rectangle { y: parent.height - 1px; height: Theme.hairline; background: Theme.line; }
-            }
+        // Pointer activity anywhere in the window.
+        TouchArea {
+            changed mouse-x => { root.activity(); }
+            changed mouse-y => { root.activity(); }
+            pointer-event(e) => { root.activity(); }
 
-            if root.screen == Screen.dashboard: Dashboard {
-                covered: root.overlay != Overlay.none;
+            if root.screen == Screen.idle: IdleScreen {
                 ampm: root.ampm;
                 clock-face: root.clock-face;
                 spoken-hour: root.spoken-hour;
@@ -210,43 +167,137 @@ export component AppWindow inherits Window {
                 minute: root.clock-minute;
                 second: root.clock-second;
                 date-label: root.date-label;
+                tz-label: root.tz-label;
+                week-label: root.week-label;
+                info-strip: root.info-strip;
                 day-progress: root.day-progress;
+                drift-x: root.drift-x;
+                drift-y: root.drift-y;
+                brightness: root.idle-brightness;
+                night-mode: root.night-mode;
+                dim-level: root.night-dim;
             }
-            if root.screen == Screen.assistant: AssistantScreen { }
-            if root.screen == Screen.settings: SettingsScreen {
-                vertical-stretch: 1;
-                clock-face: root.clock-face;
-                local-url: root.ai-local-url;
-                local-model: root.ai-local-model;
-                cloud-provider: root.ai-cloud-provider;
-                cloud-model: root.ai-cloud-model;
-                api-key: root.ai-api-key;
-                local-status: root.ai-local-status;
-                cloud-status: root.ai-cloud-status;
-                google-client-id: root.google-client-id;
-                google-status: root.google-status;
-                google-calendar-status: root.google-calendar-status;
-                google-tasks: root.google-tasks;
-                google-busy: root.google-busy;
-                night-enabled: root.night-enabled;
-                night-start: root.night-start;
-                night-end: root.night-end;
-                night-dim: root.night-dim;
-                // Two-way: SettingsScreen writes "UNSAVED CHANGES" itself, which would break a
-                // one-way binding and hide the "SAVED" that Rust sets afterwards.
-                save-status <=> root.settings-save-status;
-                clock-face-changed(face) => {
-                    root.clock-face = face;
-                    root.clock-face-changed(face);
+
+            if root.screen != Screen.idle: VerticalLayout {
+                // Header: tabs + theme toggle
+                Rectangle {
+                    height: 64 * Theme.u;
+                    // Everything sits in one layout so each control only covers its own area.
+                    HorizontalLayout {
+                        padding-left: Theme.page-pad;
+                        padding-right: Theme.page-pad;
+                        spacing: 32 * Theme.u;
+                        Label { text: Theme.deck ? root.date-short : "SMART CLOCK"; color: Theme.text; vertical-alignment: center; }
+                        Rectangle { width: 32 * Theme.u; }
+                        if !root.deck-confirm: Tab { text: "DASHBOARD"; active: root.screen == Screen.dashboard; clicked => { root.screen = Screen.dashboard; } }
+                        if !root.deck-confirm: Tab { text: "ASSISTANT"; active: root.screen == Screen.assistant; clicked => { root.screen = Screen.assistant; } }
+                        if !root.deck-confirm: Tab { text: "SETTINGS";  active: root.screen == Screen.settings;  clicked => { root.screen = Screen.settings; } }
+                        Rectangle { horizontal-stretch: 1; }
+                        // The microphone is open for the wake word.
+                        if Voice.listening && !root.confirm-close: Label {
+                            text: "● LISTENING";
+                            color: Theme.accent-text;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Tab {
+                                text: Theme.dark ? "LIGHT" : "DARK";
+                                active: false;
+                                clicked => { root.toggle-theme(); }
+                            }
+                        }
+                        if !root.confirm-close: VerticalLayout {
+                            alignment: center;
+                            Tab {
+                                text: "CLOSE";
+                                active: false;
+                                clicked => { root.confirm-close = true; }
+                            }
+                        }
+                        if root.confirm-close: HorizontalLayout {
+                            spacing: 20 * Theme.u;
+                            Label {
+                                text: Theme.deck ? "CLOSE? TIMERS WON’T RING" : "CLOSE THE CLOCK? TIMERS WON'T RING WHILE IT'S CLOSED";
+                                color: Theme.accent-text;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Tab {
+                                    text: "CLOSE";
+                                    active: true;
+                                    clicked => { root.quit(); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Tab {
+                                    text: "CANCEL";
+                                    active: false;
+                                    clicked => { root.confirm-close = false; }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; height: Theme.hairline; background: Theme.line; }
                 }
-                save(local_url, local_model, cloud_provider, cloud_model, api_key, google_client_id, google_tasks, night_enabled, night_start, night_end, night_dim) => {
-                    root.save-settings(local_url, local_model, cloud_provider, cloud_model, api_key, google_client_id, google_tasks, night_enabled, night_start, night_end, night_dim);
+
+                if root.screen == Screen.dashboard: Dashboard {
+                    covered: root.overlay != Overlay.none;
+                    ampm: root.ampm;
+                    clock-face: root.clock-face;
+                    spoken-hour: root.spoken-hour;
+                    spoken-minute: root.spoken-minute;
+                    spoken-second: root.spoken-second;
+                    hour: root.clock-hour;
+                    minute: root.clock-minute;
+                    second: root.clock-second;
+                    date-label: root.date-label;
+                    day-progress: root.day-progress;
                 }
-                connect_google(client_id, tasks) => {
-                    root.connect-google(client_id, tasks);
+                if root.screen == Screen.assistant: AssistantScreen { }
+                if root.screen == Screen.settings: SettingsScreen {
+                    vertical-stretch: 1;
+                    clock-face: root.clock-face;
+                    local-url: root.ai-local-url;
+                    local-model: root.ai-local-model;
+                    cloud-provider: root.ai-cloud-provider;
+                    cloud-model: root.ai-cloud-model;
+                    api-key: root.ai-api-key;
+                    local-status: root.ai-local-status;
+                    cloud-status: root.ai-cloud-status;
+                    google-client-id: root.google-client-id;
+                    google-status: root.google-status;
+                    google-calendar-status: root.google-calendar-status;
+                    google-tasks: root.google-tasks;
+                    google-busy: root.google-busy;
+                    night-enabled: root.night-enabled;
+                    night-start: root.night-start;
+                    night-end: root.night-end;
+                    night-dim: root.night-dim;
+                    // Two-way: SettingsScreen writes "UNSAVED CHANGES" itself, which would break a
+                    // one-way binding and hide the "SAVED" that Rust sets afterwards.
+                    save-status <=> root.settings-save-status;
+                    clock-face-changed(face) => {
+                        root.clock-face = face;
+                        root.clock-face-changed(face);
+                    }
+                    save(local_url, local_model, cloud_provider, cloud_model, api_key, google_client_id, google_tasks, night_enabled, night_start, night_end, night_dim) => {
+                        root.save-settings(local_url, local_model, cloud_provider, cloud_model, api_key, google_client_id, google_tasks, night_enabled, night_start, night_end, night_dim);
+                    }
+                    connect_google(client_id, tasks) => {
+                        root.connect-google(client_id, tasks);
+                    }
+                    connect_calendar => { root.connect-calendar(); }
+                    disconnect_google => { root.disconnect-google(); }
                 }
-                connect_calendar => { root.connect-calendar(); }
-                disconnect_google => { root.disconnect-google(); }
+            }
+
+            // The wake-word conversation, over any screen (overlays still cover it).
+            if Talk.open: TalkPanel {
+                width: parent.width;
+                height: parent.height;
             }
         }
     }
@@ -297,7 +348,16 @@ export component AppWindow inherits Window {
         background: Theme.bg;
         TouchArea { }
         if root.overlay == Overlay.timer: TimerTakeover { }
-        if root.overlay == Overlay.alarm: AlarmTakeover { }
         if root.overlay == Overlay.leaf: LeafTakeover { }
+    }
+
+    // Wake word heard: a brief accent wash and border over everything, in case the
+    // chime can't be heard. No TouchArea, so taps go through.
+    Rectangle {
+        background: Theme.accent-fill.with-alpha(0.22);
+        border-width: 10 * Theme.u;
+        border-color: Theme.accent-fill;
+        opacity: Voice.flash ? 1 : 0;
+        animate opacity { duration: 220ms; easing: ease-out; }
     }
 }
