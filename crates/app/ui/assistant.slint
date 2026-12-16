@@ -519,7 +519,7 @@ export component AssistantScreen inherits Rectangle {
             PanelFact { key: "CLOUD"; value: Chat.cloud-status; }
             Rectangle { height: 20 * Theme.u; }
             Text {
-                text: "Every conversation starts on LOCAL and is answered by the model on this laptop. Nothing leaves the laptop unless you switch a conversation to CLOUD, and cloud replies are labelled. Clock commands are handled without any AI.";
+                text: "New conversations and quick answers start on CLOUD and are sent to the cloud provider set in Settings. Switch a conversation to LOCAL to keep it on this laptop. Cloud replies are labelled, and clock commands are handled without any AI.";
                 font-size: Theme.small(15);
                 color: Theme.muted;
                 wrap: word-wrap;

@@ -895,7 +895,7 @@ export component SettingsScreen inherits Rectangle {
                         // An explicit width: inside the `if`, a wrapped text otherwise reports one
                         // line to the Flickable and the SAVE row can't be scrolled into view.
                         width: root.width - 2 * Theme.page-pad - 40 * Theme.u;
-                        text: "Every conversation starts on LOCAL and is answered by the model on this device. Nothing leaves the device unless you switch a conversation to CLOUD, and cloud replies are labelled. Clock commands are handled without any AI.";
+                        text: "New conversations and quick answers start on CLOUD and are sent to the cloud provider set above. Switch a conversation to LOCAL to keep it on this device. Cloud replies are labelled, and clock commands are handled without any AI.";
                         font-family: Theme.sans;
                         font-size: Theme.small(15);
                         color: Theme.muted;

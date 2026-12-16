@@ -404,9 +404,9 @@ The assistant is there for the clock's job: time, alarms, timers, reminders, tod
 |---|---|
 | Clock commands | Built-in parser · no AI |
 | Everything else | Ollama · local (`llama3.2:3b`) |
-| A conversation you switch to CLOUD | Anthropic · cloud (Gemini later) |
+| A conversation you switch to CLOUD | Anthropic or Gemini · cloud (Settings → AI & Models → PROVIDER) |
 
-The per-conversation switch is **LOCAL / CLOUD**, and every conversation starts on LOCAL. Nothing leaves the laptop unless you flip a conversation to CLOUD yourself. The app never decides to send something to the cloud.
+The per-conversation switch is **LOCAL / CLOUD**. While Ollama isn't in use, new conversations and the command-bar answer card start on **CLOUD** (setting `assistant_default_mode`, default `cloud`; set it to `local` to restore local-first). A conversation switched to LOCAL never leaves the laptop.
 
 - Every cloud message is labelled in the transcript: `CLOUD · SENT OFF DEVICE`.
 - If Ollama is unreachable, the assistant says so and offers to send that one message to the cloud. It never switches by itself.
@@ -538,7 +538,7 @@ The launcher template is `data/smart-clock.desktop.in`; the install script fills
 **Done when:** everything on the dashboard works offline with no AI and no Google.
 
 ### Phase 3: Assistant
-- [ ] `ai` crate: trait, OpenAI-compatible adapter (Ollama first, via its `/v1` endpoint) ✓, then Anthropic (raw HTTP; there is no official Rust SDK), then Gemini
+- [ ] `ai` crate: trait, OpenAI-compatible adapter (Ollama first, via its `/v1` endpoint) ✓, Anthropic (raw HTTP; there is no official Rust SDK) ✓, Gemini (raw HTTP) ✓
 - [x] Tool calls wired to the `clock-core` actions, with UNDO (command bar → answer card; full Assistant screen next)
 - [x] Assistant screen: conversations (saved in SQLite, migration 3), transcript with route labels, LOCAL / CLOUD switch, privacy panel; clock commands answered BUILT-IN with UNDO
 - [ ] Settings → AI & Models: local model (Ollama URL + model), cloud provider + model (key in the keyring)

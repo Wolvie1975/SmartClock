@@ -20,7 +20,7 @@ Built on branch `feature/clock-refresh` from [docs/DECK-REDESIGN-AGENT.md](docs/
 ## The user's decisions and preferences (keep to these)
 
 - **Scope: clock duties only.** Time, alarms, timers, reminders, today's schedule and weather. News was removed in the Deck redesign. **No coding or research features, and no general-assistant creep.** The user removed the design's coding/research routes on purpose.
-- **AI routing is local-first.** Clock commands go to the built-in parser (no AI). User questions go to local Ollama. The cloud (Anthropic first, Gemini later) is used **only** when the user flips a conversation to CLOUD.
+- **AI routing is cloud-first for now** (user decision, 2026-12-15, while Ollama isn't in use). Clock commands go to the built-in parser (no AI). New conversations and the command-bar answer card go to the cloud provider (Anthropic or Gemini); a conversation switched to LOCAL uses Ollama. Setting `assistant_default_mode` = `local` restores local-first.
 - **Ollama runs in Docker** (container `ollama`, `127.0.0.1:11434`, model `llama3.2:3b`). The laptop is CPU-only (Intel UHD 630, 11 GB RAM, 6 cores), so small models only. Fedora's own `ollama-base` package was also installed and clashed; use `docker exec ollama ollama …`.
 - **Nothing the clock itself needs may depend on Docker.** Storage is embedded SQLite (the user asked about SQL Server and agreed SQLite fits).
 - **Weather:** °F and mph. The location is set by typing `location <city>` in the command bar. Forecast shows **today and tomorrow only**.
@@ -83,16 +83,16 @@ cargo test -p smart-clock -- --ignored --nocapture     # live: full assistant lo
 - **Not yet confirmed on screen:** the alarm ringing, snooze and dismiss screens, the timer takeover, idle wake on mouse movement, the light theme, and the CLOSE confirm. The user has checked the dashboard, the weather panel and the answer card pop-over.
 - **The small model still slips on wording now and then,** for example calling tomorrow's weather "Today". The actions are reliable.
 - **Model-created timers lose their name** ("tea") when the model leaves it out. Typed commands keep names, because the parser handles them.
-- **A CLOUD conversation sends nothing** and shows a "not set up" notice.
+- **CLOUD conversations go to Anthropic or Gemini** (`crates/ai/src/anthropic.rs`, `gemini.rs`) when Settings has provider ANTHROPIC or GEMINI and that provider's API key (one key slot); otherwise they send nothing and show a notice. Not yet tried against the live APIs; run `cargo test -p ai live_anthropic -- --ignored --nocapture` with `ANTHROPIC_API_KEY`, or `live_gemini` with `GEMINI_API_KEY`.
 
 ## Next steps (in order)
 
 1. **Push to GitHub, after asking the user:** `git push origin development`.
 2. **Run a 10-minute on-screen check with the user:** `tea timer 15s` for the takeover; an alarm 2 minutes ahead, snoozed, then dismissed; `--idle-minutes 0.25` with mouse wake; light mode; CLOSE → CANCEL → CLOSE.
 3. **Phase 3, rest:**
-   - The **Anthropic adapter** in `crates/ai`. There's no official Rust SDK, so call the Messages API over raw HTTP with `reqwest`, with streaming and tool use. Load the `claude-api` skill first for the current API shapes. The default model is `claude-opus-5-5`; the user hasn't chosen otherwise.
+   - ~~The **Anthropic adapter** in `crates/ai`~~ Done: raw HTTP with streaming, tool use, thinking-block replay, `effort: low` and server-side refusal fallbacks.
    - **Settings → AI & Models:** the Ollama URL and model, plus the cloud provider, model and API key. The key goes in GNOME Keyring via `oo7`, never in SQLite.
-   - Then **Gemini**.
+   - ~~Then **Gemini**~~ Done: default model `gemini-4-hydrogen`, `thinkingLevel: LOW`, thought signatures replayed.
 4. **A Settings screen** for the values above: idle, alarm sounds, snooze, volume, theme, start screen.
 5. **Phase 4:** voice (cpal capture, whisper-rs pinned to an exact version, Piper as a separate process); this remains held back.
 6. **Phase 5:** Google Calendar via GOA and Tasks sync for untimed reminders. Gmail is not integrated.

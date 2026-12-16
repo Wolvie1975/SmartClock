@@ -191,7 +191,10 @@ fn main() -> anyhow::Result<()> {
     ui.set_ai_cloud_model(cloud_model.clone().into());
     ui.set_ai_api_key(api_key.clone().into());
     ui.set_ai_local_status(ui.global::<Chat>().get_local_status());
-    ui.set_ai_cloud_status(ui.global::<Chat>().get_cloud_status());
+    let initial_cloud_status = cloud_status(&cloud_provider, &api_key);
+    ui.global::<Chat>()
+        .set_cloud_status(initial_cloud_status.into());
+    ui.set_ai_cloud_status(initial_cloud_status.into());
     dash.set_ask_hook({
         let a = assistant.clone();
         move |ui, q| a.ask(ui, q)
@@ -283,13 +286,13 @@ fn main() -> anyhow::Result<()> {
                 let chat = ui.global::<Chat>();
                 chat.set_local_model(local_model.into());
                 chat.set_local_address(local_url.into());
-                if key_saved && !cloud_provider.is_empty() && !api_key.is_empty() {
-                    chat.set_cloud_status("READY".into());
-                    ui.set_ai_cloud_status("READY".into());
+                let status = if key_saved {
+                    cloud_status(&cloud_provider, api_key)
                 } else {
-                    chat.set_cloud_status("NOT SET UP".into());
-                    ui.set_ai_cloud_status("NOT SET UP".into());
-                }
+                    "NOT SET UP"
+                };
+                chat.set_cloud_status(status.into());
+                ui.set_ai_cloud_status(status.into());
                 ui.set_ai_local_url(local_url.into());
                 ui.set_ai_local_model(local_model.into());
                 ui.set_ai_cloud_provider(cloud_provider.into());
@@ -580,6 +583,18 @@ fn main() -> anyhow::Result<()> {
 
 /// The saved clock face, or the default. A face removed in the Deck redesign is replaced
 /// with the default in the database too, so this is logged once.
+/// Settings → AI & Models status for the cloud model (ANTHROPIC or GEMINI).
+fn cloud_status(provider: &str, api_key: &str) -> &'static str {
+    let provider = provider.trim();
+    if !(provider.eq_ignore_ascii_case("ANTHROPIC") || provider.eq_ignore_ascii_case("GEMINI")) {
+        "PROVIDER NOT SUPPORTED"
+    } else if api_key.trim().is_empty() {
+        "NOT SET UP"
+    } else {
+        "READY"
+    }
+}
+
 fn load_clock_face(store: &Store) -> anyhow::Result<String> {
     let saved = store.get_setting("clock_face")?;
     match saved.as_deref() {
