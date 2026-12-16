@@ -27,6 +27,7 @@ mod ringing;
 mod secrets;
 mod sound;
 mod tools;
+mod voice_ui;
 mod weather;
 
 slint::include_modules!();
@@ -198,6 +199,16 @@ fn main() -> anyhow::Result<()> {
     dash.set_ask_hook({
         let a = assistant.clone();
         move |ui, q| a.ask(ui, q)
+    });
+    let voice = voice_ui::VoiceController::install(&ui, store.clone())?;
+    assistant.set_voice(voice.clone());
+    dash.set_speak_hook({
+        let v = voice.clone();
+        move |ui, summary| {
+            if v.request_started(voice_ui::VoiceBox::Dash) {
+                v.say(ui, &voice_ui::speakable(summary));
+            }
+        }
     });
     ui.on_save_settings({
         let weak = ui.as_weak();

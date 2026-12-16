@@ -11,6 +11,7 @@
 use crate::dashboard::DashController;
 use crate::secrets;
 use crate::tools;
+use crate::voice_ui::{speakable, VoiceBox, VoiceController};
 use crate::weather::WeatherController;
 use crate::{AppWindow, Chat, ChatMsg, ConvRow, Dash};
 use ai::anthropic::Anthropic;
@@ -85,6 +86,8 @@ struct Job {
     cloud: bool,
     text: String,
     actions: Vec<String>,
+    /// The request was spoken: read the reply aloud.
+    speak: bool,
     handle: tokio::task::JoinHandle<()>,
 }
 
@@ -108,6 +111,8 @@ pub struct AssistantController {
     next_status: Cell<Instant>,
     /// The answer card's exchange so far, so follow-ups work while it stays open.
     card_history: RefCell<Vec<Message>>,
+    /// Spoken replies; set after install.
+    voice: RefCell<Option<Rc<VoiceController>>>,
 }
 
 fn system_prompt() -> String {
@@ -190,6 +195,7 @@ impl AssistantController {
             new_is_cloud: Cell::new(false),
             next_status: Cell::new(Instant::now()),
             card_history: RefCell::new(Vec::new()),
+            voice: RefCell::new(None),
         });
 
         let chat = ui.global::<Chat>();
@@ -229,6 +235,31 @@ impl AssistantController {
         this.reload_conversations(ui);
         this.new_conversation(ui);
         Ok(this)
+    }
+
+    pub fn set_voice(&self, voice: Rc<VoiceController>) {
+        *self.voice.borrow_mut() = Some(voice);
+    }
+
+    /// A request was sent from `from`: true if its reply should be read aloud.
+    fn voice_request(&self, from: VoiceBox) -> bool {
+        self.voice
+            .borrow()
+            .as_ref()
+            .is_some_and(|v| v.request_started(from))
+    }
+
+    fn say(&self, ui: &AppWindow, text: &str) {
+        if let Some(v) = self.voice.borrow().as_ref() {
+            v.say(ui, text);
+        }
+    }
+
+    /// Mark the run that was just started as spoken.
+    fn speak_job(&self, speak: bool) {
+        if let Some(j) = self.job.borrow_mut().as_mut() {
+            j.speak = speak;
+        }
     }
 
     fn settings(&self) -> (String, String) {
@@ -355,6 +386,7 @@ impl AssistantController {
             cloud,
             text: String::new(),
             actions: Vec::new(),
+            speak: false,
             handle,
         });
         ui.global::<Chat>()
@@ -482,6 +514,7 @@ impl AssistantController {
     // Command-bar answer card
 
     pub fn ask(&self, ui: &AppWindow, question: &str) {
+        let speak = self.voice_request(VoiceBox::Dash);
         let d = ui.global::<Dash>();
         d.set_answer_visible(true);
         d.set_answer_busy(true);
@@ -517,6 +550,7 @@ impl AssistantController {
         };
         d.set_answer_route(backend.route.as_str().into());
         self.start(ui, Target::Card, messages, backend);
+        self.speak_job(speak);
         d.set_answer_busy(true); // `start` stopped any earlier run, which clears this
     }
 
@@ -650,6 +684,7 @@ impl AssistantController {
         if text.is_empty() {
             return;
         }
+        let speak = self.voice_request(VoiceBox::Chat);
         self.stop(ui);
         let chat = ui.global::<Chat>();
         chat.set_input("".into());
@@ -713,6 +748,9 @@ impl AssistantController {
                 self.dash.request_google_sync();
             }
             self.reload_conversations(ui);
+            if speak {
+                self.say(ui, &reply);
+            }
             return;
         }
 
@@ -766,6 +804,7 @@ impl AssistantController {
         }
         self.reload_conversations(ui);
         self.start(ui, Target::Chat { conv, row }, messages, backend);
+        self.speak_job(speak);
     }
 
     // -----------------------------------------------------------------------
@@ -888,6 +927,14 @@ impl AssistantController {
                         ui.global::<Chat>().set_local_status("READY".into());
                     }
                     let text = job.text.trim().to_string();
+                    if job.speak {
+                        let said = if text.is_empty() {
+                            speakable(&job.actions.join(". "))
+                        } else {
+                            text.clone()
+                        };
+                        self.say(ui, &said);
+                    }
                     match job.target {
                         Target::Card => {
                             let d = ui.global::<Dash>();

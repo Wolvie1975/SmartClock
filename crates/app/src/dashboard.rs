@@ -27,6 +27,8 @@ pub struct DashController {
     last_minute: Cell<u32>,
     location_hook: RefCell<Option<LocationHook>>,
     ask_hook: RefCell<Option<AskHook>>,
+    /// Reads a built-in command's result aloud when the request was spoken.
+    speak_hook: RefCell<Option<AskHook>>,
     google_sync_hook: RefCell<Option<GoogleSyncHook>>,
     /// The Deck tab the user last tapped (`dash_tab`).
     last_tab: RefCell<String>,
@@ -66,6 +68,7 @@ impl DashController {
             last_minute: Cell::new(u32::MAX),
             location_hook: RefCell::new(None),
             ask_hook: RefCell::new(None),
+            speak_hook: RefCell::new(None),
             google_sync_hook: RefCell::new(None),
             last_tab: RefCell::new(String::new()),
         });
@@ -182,6 +185,11 @@ impl DashController {
         *self.ask_hook.borrow_mut() = Some(Box::new(hook));
     }
 
+    /// A clock command from the command bar was applied; this gets its summary.
+    pub fn set_speak_hook(&self, hook: impl Fn(&AppWindow, &str) + 'static) {
+        *self.speak_hook.borrow_mut() = Some(Box::new(hook));
+    }
+
     pub fn set_google_sync_hook(&self, hook: impl Fn() + 'static) {
         *self.google_sync_hook.borrow_mut() = Some(Box::new(hook));
     }
@@ -239,6 +247,9 @@ impl DashController {
         let can_undo = applied.undo.is_some();
         *self.undo.borrow_mut() = applied.undo;
         self.show_result(ui, &applied.summary, true, can_undo);
+        if let Some(speak) = self.speak_hook.borrow().as_ref() {
+            speak(ui, &applied.summary);
+        }
         ui.global::<Dash>().set_command(SharedString::new());
         Ok(())
     }

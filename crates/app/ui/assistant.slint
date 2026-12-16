@@ -1,7 +1,8 @@
 import { Theme } from "theme.slint";
 import { Label } from "widgets/label.slint";
 import { TextButton } from "widgets/controls.slint";
-import { Chat, ChatMsg, ConvRow, Dash } from "state.slint";
+import { Chat, ChatMsg, ConvRow, Dash, Voice } from "state.slint";
+import { MicButton, VoiceStrip } from "widgets/voice.slint";
 
 component Hairline inherits Rectangle {
     height: Theme.hairline;
@@ -200,6 +201,13 @@ component ChatInput inherits Rectangle {
     border-color: input.has-focus ? Theme.accent-fill : Theme.line;
     border-radius: Theme.radius;
 
+    // A voice transcript landed in the box: focus it so ENTER sends it.
+    property <int> focus-tick: Voice.focus-chat;
+    changed focus-tick => {
+        input.focus();
+        input.set-selection-offsets(999, 999);
+    }
+
     HorizontalLayout {
         padding-left: 20 * Theme.u;
         padding-right: 8 * Theme.u;
@@ -241,6 +249,14 @@ component ChatInput inherits Rectangle {
                 color: Theme.muted;
                 vertical-alignment: center;
             }
+            if Voice.phase != "idle" && Voice.target == "chat": VoiceStrip {
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+        if Voice.push-to-talk: VerticalLayout {
+            alignment: center;
+            MicButton { target: "chat"; }
         }
         VerticalLayout {
             alignment: center;

@@ -227,3 +227,20 @@ export global Display {
     in property <string> status: "NOT A STEAM DECK";
     callback save();
 }
+
+// Voice input (push-to-talk). Audio stays on this device: Whisper runs locally and the
+// text lands in the box for review, so it follows the conversation's LOCAL / CLOUD switch.
+export global Voice {
+    // idle | recording | working (transcribing or downloading) | message
+    in property <string> phase: "idle";
+    in property <string> target;              // "dash" or "chat": the box showing the strip
+    in property <float> level;                // 0..1 while recording
+    in property <string> status;              // the strip's text
+    in property <bool> push-to-talk: true;    // show the MIC buttons and listen for SPACE
+    // Bumped when a transcript lands, so that box takes focus and ENTER sends it.
+    in property <int> focus-dash;
+    in property <int> focus-chat;
+    callback press(string);                   // MIC down ("dash", "chat") or SPACE down ("key")
+    callback release();                       // MIC or SPACE up
+    callback escape() -> bool;                // ESC: stop speaking or cancel; true if it did something
+}

@@ -3,7 +3,8 @@ import { Label } from "widgets/label.slint";
 import { ClockFace } from "widgets/clock-faces.slint";
 import { DayTimeline } from "widgets/timeline.slint";
 import { TextButton, Toggle, Check } from "widgets/controls.slint";
-import { Dash, TimerRow, AlarmRow, ReminderRow, Leaf } from "state.slint";
+import { Dash, TimerRow, AlarmRow, ReminderRow, Leaf, Voice } from "state.slint";
+import { MicButton, VoiceStrip } from "widgets/voice.slint";
 import { WeatherPanel, DeckWeatherPanel } from "weather.slint";
 import { LeafColumn, DeckLeafPanel } from "widgets/leaf-column.slint";
 
@@ -632,6 +633,9 @@ component CommandBar inherits Rectangle {
         input.focus();
         input.set-selection-offsets(999, 999);
     }
+    // A voice transcript landed in the box: focus it so ENTER sends it.
+    property <int> focus-tick: Voice.focus-dash;
+    changed focus-tick => { root.focus-input(); }
 
     HorizontalLayout {
         padding-left: 20 * Theme.u;
@@ -673,6 +677,10 @@ component CommandBar inherits Rectangle {
                 color: Theme.muted;
                 vertical-alignment: center;
             }
+            if Voice.phase != "idle" && Voice.target == "dash": VoiceStrip {
+                width: parent.width;
+                height: parent.height;
+            }
         }
         // Deck: no BUILT-IN label, and the result elides so UNDO always fits.
         if Theme.deck && Dash.result != "": HorizontalLayout {
@@ -707,6 +715,9 @@ component CommandBar inherits Rectangle {
                     clicked => { Dash.undo(); }
                 }
             }
+        }
+        if Voice.push-to-talk: Centered {
+            MicButton { target: "dash"; }
         }
     }
 }

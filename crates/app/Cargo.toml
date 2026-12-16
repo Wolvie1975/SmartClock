@@ -36,6 +36,7 @@ slint = { version = "1.18.1", features = ["unstable-winit-030"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+voice = { version = "0.1.0", path = "../voice" }
 
 # Linux: system keyring (Secret Service) and D-Bus (idle inhibit, GNOME Online Accounts).
 [target.'cfg(target_os = "linux")'.dependencies]
