@@ -1,7 +1,8 @@
-//! Domain types for timers, alarms and reminders, and the pure time logic around them.
+//! Domain types for timers, day countdowns and reminders, and the pure time logic around
+//! them.
 //!
-//! Wall-clock values (alarm times, reminder due dates) are local and naive. Instants
-//! (timer end, alarm next fire) are UTC. Convert at the edges with [`local_to_utc`].
+//! Wall-clock values (reminder due dates and times, countdown days) are local and naive.
+//! Instants (timer end) are UTC. Convert at the edges with [`local_to_utc`].
 
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use std::time::Duration;
@@ -74,31 +75,57 @@ pub fn countdown_label(d: Duration) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Alarms
+// Day countdowns
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Alarm {
+pub struct Countdown {
     pub id: i64,
-    pub time_local: NaiveTime,
-    /// Mon = 1 … Sun = 64; 0 = one-off. See [`crate::command::days`].
-    pub days: u8,
-    pub label: String,
-    pub enabled: bool,
-    pub sound: String,
-    pub next_fire_utc: Option<DateTime<Utc>>,
+    pub name: String,
+    /// The day it counts down to. A yearly countdown uses only the month and day.
+    pub date: NaiveDate,
+    /// Rolls over to next year once the day has passed; otherwise it's one-off.
+    pub yearly: bool,
 }
 
-pub fn day_bit(date: NaiveDate) -> u8 {
-    1 << date.weekday().num_days_from_monday()
+impl Countdown {
+    /// The day it counts down to from `today`, or `None` once a one-off has passed.
+    pub fn next(&self, today: NaiveDate) -> Option<NaiveDate> {
+        if self.yearly {
+            Some(next_yearly(self.date.month(), self.date.day(), today))
+        } else {
+            (self.date >= today).then_some(self.date)
+        }
+    }
+
+    /// Days left from `today` (0 on the day), or `None` once a one-off has passed.
+    pub fn days_left(&self, today: NaiveDate) -> Option<i64> {
+        self.next(today).map(|d| (d - today).num_days())
+    }
 }
 
-/// The next local time strictly after `after` when an alarm with these settings rings.
-pub fn next_fire_local(time: NaiveTime, days: u8, after: NaiveDateTime) -> NaiveDateTime {
-    let days = days & 0x7F;
-    (0..=7)
-        .map(|off| (after.date() + chrono::Duration::days(off)).and_time(time))
-        .find(|dt| *dt > after && (days == 0 || days & day_bit(dt.date()) != 0))
-        .expect("a matching day exists within 8 days")
+/// The next `month`/`day` on or after `today`. 29 February falls on the 28th in
+/// years without it.
+pub fn next_yearly(month: u32, day: u32, today: NaiveDate) -> NaiveDate {
+    let on = |year: i32| {
+        NaiveDate::from_ymd_opt(year, month, day)
+            .or_else(|| NaiveDate::from_ymd_opt(year, month, day - 1))
+            .expect("a valid month and day")
+    };
+    let this_year = on(today.year());
+    if this_year >= today {
+        this_year
+    } else {
+        on(today.year() + 1)
+    }
+}
+
+/// "TODAY", "TOMORROW", "9 DAYS".
+pub fn days_left_label(days: i64) -> String {
+    match days {
+        0 => "TODAY".into(),
+        1 => "TOMORROW".into(),
+        n => format!("{n} DAYS"),
+    }
 }
 
 /// Local wall-clock → UTC. In a DST gap (the time doesn't exist) it moves forward an hour;
@@ -114,24 +141,6 @@ pub fn local_to_utc(local: NaiveDateTime) -> DateTime<Utc> {
         })
         .map(|dt| dt.with_timezone(&Utc))
         .unwrap_or_else(|| Utc.from_utc_datetime(&local))
-}
-
-/// "WEEKDAYS", "DAILY", "ONCE", "MON WED FRI".
-pub fn days_label(days: u8) -> String {
-    use crate::command::days::*;
-    match days & 0x7F {
-        ONCE => "ONCE".into(),
-        EVERY_DAY => "DAILY".into(),
-        WEEKDAYS => "WEEKDAYS".into(),
-        WEEKENDS => "WEEKENDS".into(),
-        d => ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| d & (1 << i) != 0)
-            .map(|(_, n)| *n)
-            .collect::<Vec<_>>()
-            .join(" "),
-    }
 }
 
 /// 12-hour "7:05 AM".
@@ -231,60 +240,48 @@ pub struct ChatMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::days::*;
 
-    fn dt(d: u32, h: u32, m: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(2026, 11, d)
-            .unwrap()
-            .and_hms_opt(h, m, 0)
-            .unwrap()
+    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
     }
     fn t(h: u32, m: u32) -> NaiveTime {
         NaiveTime::from_hms_opt(h, m, 0).unwrap()
     }
 
-    // 2026-11-13 is a Friday.
-
     #[test]
-    fn next_fire_one_off() {
-        assert_eq!(
-            next_fire_local(t(19, 0), ONCE, dt(13, 10, 30)),
-            dt(13, 19, 0)
-        );
-        assert_eq!(next_fire_local(t(7, 0), ONCE, dt(13, 10, 30)), dt(14, 7, 0));
-        // exactly now → tomorrow
-        assert_eq!(
-            next_fire_local(t(10, 30), ONCE, dt(13, 10, 30)),
-            dt(14, 10, 30)
-        );
+    fn yearly_countdowns_roll_over() {
+        let xmas = Countdown {
+            id: 1,
+            name: "Christmas".into(),
+            date: day(2026, 12, 25),
+            yearly: true,
+        };
+        assert_eq!(xmas.days_left(day(2026, 12, 16)), Some(9));
+        assert_eq!(xmas.days_left(day(2026, 12, 25)), Some(0));
+        assert_eq!(xmas.next(day(2026, 12, 26)), Some(day(2027, 12, 25)));
+        // 29 February, in a year without one.
+        assert_eq!(next_yearly(2, 29, day(2027, 1, 1)), day(2027, 2, 28));
+        assert_eq!(next_yearly(2, 29, day(2028, 1, 1)), day(2028, 2, 29));
     }
 
     #[test]
-    fn next_fire_repeating() {
-        // Friday 10:30, weekdays 7:00 → Monday 16th.
-        assert_eq!(
-            next_fire_local(t(7, 0), WEEKDAYS, dt(13, 10, 30)),
-            dt(16, 7, 0)
-        );
-        // Friday 6:00, weekdays 7:00 → today.
-        assert_eq!(
-            next_fire_local(t(7, 0), WEEKDAYS, dt(13, 6, 0)),
-            dt(13, 7, 0)
-        );
-        // Weekends → Saturday.
-        assert_eq!(
-            next_fire_local(t(9, 0), WEEKENDS, dt(13, 6, 0)),
-            dt(14, 9, 0)
-        );
-        // Only Friday, already past today → next Friday.
-        assert_eq!(next_fire_local(t(7, 0), FRI, dt(13, 10, 30)), dt(20, 7, 0));
+    fn one_off_countdowns_end() {
+        let trip = Countdown {
+            id: 2,
+            name: "Vacation".into(),
+            date: day(2027, 6, 3),
+            yearly: false,
+        };
+        assert_eq!(trip.days_left(day(2027, 6, 2)), Some(1));
+        assert_eq!(trip.days_left(day(2027, 6, 3)), Some(0));
+        assert_eq!(trip.days_left(day(2027, 6, 4)), None);
     }
 
     #[test]
     fn labels() {
-        assert_eq!(days_label(WEEKDAYS), "WEEKDAYS");
-        assert_eq!(days_label(MON | WED | FRI), "MON WED FRI");
-        assert_eq!(days_label(ONCE), "ONCE");
+        assert_eq!(days_left_label(0), "TODAY");
+        assert_eq!(days_left_label(1), "TOMORROW");
+        assert_eq!(days_left_label(9), "9 DAYS");
         assert_eq!(time12(t(0, 5)), "12:05 AM");
         assert_eq!(time12(t(17, 30)), "5:30 PM");
         assert_eq!(duration_label(Duration::from_secs(75 * 60)), "1 H 15 MIN");

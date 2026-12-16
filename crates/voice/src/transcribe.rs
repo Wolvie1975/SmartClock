@@ -15,7 +15,7 @@ const MIN_SECONDS: f32 = 0.4;
 /// Below this level the microphone picked up nothing useful.
 const MIN_LEVEL: f32 = 0.003;
 /// Primes Whisper with the clock's vocabulary and formatting ("7:30 AM").
-const PROMPT: &str = "Set a timer for 10 minutes. Alarm at 6:30 AM on weekdays. \
+const PROMPT: &str = "Set a timer for 10 minutes. Countdown to Christmas December 25th. \
                       Remind me to call Mom at 5 PM. What's the weather tomorrow?";
 /// What Whisper tends to "hear" in silence or noise.
 const HALLUCINATIONS: [&str; 6] = [

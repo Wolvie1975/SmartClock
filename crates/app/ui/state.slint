@@ -10,13 +10,13 @@ export struct TimerRow {
     finished: bool,
 }
 
-export struct AlarmRow {
+export struct CountdownRow {
     id: int,
-    time: string,        // "7:00"
-    ampm: string,        // "AM"
-    days: string,        // "WEEKDAYS"
-    label: string,
-    enabled: bool,
+    name: string,
+    date: string,        // "FRI 25 DEC"
+    left: string,        // "9", or "TODAY"
+    unit: string,        // "DAYS", "DAY", or "" on the day
+    repeat: string,      // "YEARLY" or "ONCE"
 }
 
 export struct ReminderRow {
@@ -29,9 +29,7 @@ export struct ReminderRow {
 
 export struct Marker {
     pos: float,          // fraction of the day
-    kind: int,           // 0 alarm, 1 reminder, 2 timer, 3 calendar event
-    label: string,       // alarms: "7:00 AM" caption above the bar
-    later: bool,         // alarms: next fires tomorrow (its time today has passed)
+    kind: int,           // 1 reminder, 2 timer, 3 calendar event
 }
 
 export struct CalendarEventRow {
@@ -50,15 +48,15 @@ export global Google {
 
 export global Dash {
     in property <[TimerRow]> timers;
-    in property <[AlarmRow]> alarms;
+    in property <[CountdownRow]> countdowns;
     in property <[ReminderRow]> reminders;
     in property <[Marker]> markers;
     in property <string> open-reminders: "0";
 
     // Deck tab bar (docs/DECK-REDESIGN-AGENT.md §4.3)
-    in property <string> tab: "timers";          // timers | alarms | reminders
+    in property <string> tab: "timers";          // timers | days | reminders
     in property <string> next-timer: "NONE";      // "4:12", "PAUSED", "NONE"
-    in property <string> next-alarm: "NONE";      // "6:30 AM", "WED 6:30 AM", "ALL OFF"
+    in property <string> next-countdown: "NONE";  // "9 DAYS", "TODAY", "NONE"
     in property <string> next-reminder: "NONE";   // "5:00 PM", "OVERDUE", "NO DATE"
     callback tab-chosen(string);                  // the user tapped a tab
 
@@ -73,8 +71,7 @@ export global Dash {
     callback activity();
     callback timer-pause-toggle(int);
     callback timer-remove(int);
-    callback alarm-toggle(int);
-    callback alarm-remove(int);
+    callback countdown-remove(int);
     callback reminder-toggle(int);
     callback reminder-remove(int);
 
@@ -90,9 +87,7 @@ export global Dash {
     callback answer-undo();
 }
 
-// Timer takeover + alarm ringing overlays.
-export enum AlarmPhase { ringing, snoozed, dismissed }
-
+// Timer takeover overlay.
 export global Ring {
     // Timer takeover
     in property <string> timer-name;
@@ -100,29 +95,13 @@ export global Ring {
     in property <int> timer-blocks;     // 0..10 blocks left
     in property <bool> timer-up;        // TIME'S UP
 
-    // Alarm
-    in property <AlarmPhase> alarm-phase;
-    in property <string> alarm-label;       // "ALARM · GYM"
-    in property <string> alarm-time;        // "7:00"
-    in property <string> alarm-ampm;
-    in property <float> alarm-volume;       // 0..1, ramps 20% → 100%
-    in property <string> alarm-elapsed;     // "RINGING 0:42"
-    in property <string> snooze-label;      // "SNOOZE · 9 MIN"
-    in property <string> snooze-countdown;  // "8:59"
-    in property <string> snooze-again;      // "RINGS AGAIN AT 7:09 AM"
-    in property <string> greeting;          // "GOOD MORNING"
-    in property <string> dismissed-note;    // date, or "STOPPED AFTER 10 MIN"
-
-    // Flips once per second: TIME'S UP pulse, ringing background
+    // Flips once per second: the TIME'S UP pulse
     in property <bool> pulse;
 
     callback timer-add-minute();
     callback timer-stop();
     callback timer-restart();
     callback timer-dismiss();
-    callback alarm-snooze();
-    callback alarm-dismiss();
-    callback alarm-close();
 }
 
 // Weather panel (Open-Meteo).

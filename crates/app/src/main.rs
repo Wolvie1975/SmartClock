@@ -438,7 +438,7 @@ fn main() -> anyhow::Result<()> {
         });
     }
 
-    // 4 Hz tick: clock text + idle check (+ timer/alarm checks later)
+    // 4 Hz tick: clock text, idle check, timer takeover
     let tick = Timer::default();
     {
         let weak = ui.as_weak();

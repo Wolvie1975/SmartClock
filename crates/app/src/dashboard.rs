@@ -1,11 +1,11 @@
 //! Dashboard glue: keeps the Slint `Dash` global in sync with the store and
 //! handles the command bar, row buttons and UNDO.
 
-use crate::{AlarmRow, AppWindow, Dash, Google, Marker, ReminderRow, TimerRow};
+use crate::{AppWindow, CountdownRow, Dash, Google, Marker, ReminderRow, TimerRow};
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Timelike, Utc};
 use clock_core::actions::{self, day_word, Undo};
 use clock_core::model::{
-    countdown_label, days_label, duration_label, time12, Alarm, Reminder, Source, Timer,
+    countdown_label, days_left_label, duration_label, time12, Countdown, Reminder, Source, Timer,
 };
 use clock_core::{command, Store};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -19,7 +19,7 @@ type GoogleSyncHook = Box<dyn Fn()>;
 pub struct DashController {
     store: Rc<Store>,
     timers: Rc<VecModel<TimerRow>>,
-    alarms: Rc<VecModel<AlarmRow>>,
+    countdowns: Rc<VecModel<CountdownRow>>,
     reminders: Rc<VecModel<ReminderRow>>,
     markers: Rc<VecModel<Marker>>,
     undo: RefCell<Option<Undo>>,
@@ -60,7 +60,7 @@ impl DashController {
         let this = Rc::new(Self {
             store,
             timers: Rc::new(VecModel::default()),
-            alarms: Rc::new(VecModel::default()),
+            countdowns: Rc::new(VecModel::default()),
             reminders: Rc::new(VecModel::default()),
             markers: Rc::new(VecModel::default()),
             undo: RefCell::new(None),
@@ -95,7 +95,7 @@ impl DashController {
             }
         });
         dash.set_timers(ModelRc::from(this.timers.clone()));
-        dash.set_alarms(ModelRc::from(this.alarms.clone()));
+        dash.set_countdowns(ModelRc::from(this.countdowns.clone()));
         dash.set_reminders(ModelRc::from(this.reminders.clone()));
         dash.set_markers(ModelRc::from(this.markers.clone()));
         dash.on_activity(on_activity);
@@ -145,16 +145,10 @@ impl DashController {
                 c.offer_undo(&ui, &msg, Undo::RestoreTimers(vec![t]));
             }
         });
-        handler!(on_alarm_toggle, |c, ui, id: i32| {
-            let (_, local) = now();
-            if let Some(a) = c.store.alarm(id.into())? {
-                c.store.set_alarm_enabled(a.id, !a.enabled, local)?;
-            }
-        });
-        handler!(on_alarm_remove, |c, ui, id: i32| {
-            if let Some(a) = c.store.delete_alarm(id.into())? {
-                let msg = format!("REMOVED · ALARM {}", time12(a.time_local));
-                c.offer_undo(&ui, &msg, Undo::RestoreAlarm(a));
+        handler!(on_countdown_remove, |c, ui, id: i32| {
+            if let Some(cd) = c.store.delete_countdown(id.into())? {
+                let msg = format!("REMOVED · {}", cd.name.to_uppercase());
+                c.offer_undo(&ui, &msg, Undo::RestoreCountdowns(vec![cd]));
             }
         });
         handler!(on_reminder_toggle, |c, ui, id: i32| {
@@ -289,18 +283,20 @@ impl DashController {
         self.timers
             .set_vec(timers.iter().map(|t| timer_row(t, utc)).collect::<Vec<_>>());
 
-        let alarms = self.store.alarms()?;
-        self.alarms.set_vec(
-            alarms
+        // Day countdowns, soonest first. A one-off is gone the day after.
+        let today = local.date();
+        let mut countdowns = Vec::new();
+        for c in self.store.countdowns()? {
+            match c.days_left(today) {
+                Some(left) => countdowns.push((left, c)),
+                None => drop(self.store.delete_countdown(c.id)?),
+            }
+        }
+        countdowns.sort_by_key(|(left, c)| (*left, c.id));
+        self.countdowns.set_vec(
+            countdowns
                 .iter()
-                .map(|a| AlarmRow {
-                    id: a.id as i32,
-                    time: a.time_local.format("%-I:%M").to_string().into(),
-                    ampm: a.time_local.format("%p").to_string().into(),
-                    days: days_label(a.days).into(),
-                    label: a.label.as_str().into(),
-                    enabled: a.enabled,
-                })
+                .map(|(left, c)| countdown_row(c, *left, today))
                 .collect::<Vec<_>>(),
         );
 
@@ -329,31 +325,17 @@ impl DashController {
         );
 
         // Idle info strip
-        let next = alarms
-            .iter()
-            .filter(|a| a.enabled)
-            .filter_map(|a| a.next_fire_utc)
-            .min()
-            .map(|n| n.with_timezone(&Local).naive_local());
-        let next_label = next.map(|n| {
-            let day = day_word(n.date(), local);
-            if day == "TODAY" {
-                time12(n.time())
-            } else {
-                format!("{day} {}", time12(n.time()))
-            }
-        });
         let open = reminders.iter().filter(|r| !r.done).count();
         dash.set_open_reminders(open.to_string().into());
         dash.set_next_timer(next_timer(&timers, utc).into());
-        dash.set_next_alarm(
-            next_alarm(&alarms, local, |n| n.with_timezone(&Local).naive_local()).into(),
-        );
+        dash.set_next_countdown(next_countdown(&countdowns).into());
         dash.set_next_reminder(next_reminder(&reminders, local).into());
 
-        let mut strip = vec![match &next_label {
-            Some(l) => format!("NEXT ALARM {l}"),
-            None => "NO ALARMS".into(),
+        let mut strip = vec![match countdowns.first() {
+            Some((0, c)) => format!("{} TODAY", c.name.to_uppercase()),
+            Some((1, c)) => format!("{} TOMORROW", c.name.to_uppercase()),
+            Some((left, c)) => format!("{} IN {left} DAYS", c.name.to_uppercase()),
+            None => "NO COUNTDOWNS".into(),
         }];
         strip.push(match timers.len() {
             0 => "NO TIMERS".into(),
@@ -368,31 +350,12 @@ impl DashController {
         *self.info_strip.borrow_mut() = strip.join(" · ");
 
         // Timeline markers for today
-        let today = local.date();
         let mut markers = Vec::new();
-        // Every enabled alarm due in the next 24 hours, at its time of day;
-        // ones whose time today has passed fire tomorrow and are drawn dimmer.
-        for a in alarms.iter().filter(|a| a.enabled) {
-            if let Some(n) = a
-                .next_fire_utc
-                .map(|n| n.with_timezone(&Local).naive_local())
-            {
-                if n >= local && n - local < chrono::Duration::hours(24) {
-                    markers.push(Marker {
-                        pos: day_fraction(n),
-                        kind: 0,
-                        label: time12(n.time()).into(),
-                        later: n.date() != today,
-                    });
-                }
-            }
-        }
         for r in reminders.iter().filter(|r| !r.done) {
             if let Some(at) = r.fires_at().filter(|at| at.date() == today) {
                 markers.push(Marker {
                     pos: day_fraction(at),
                     kind: 1,
-                    ..Default::default()
                 });
             }
         }
@@ -402,7 +365,6 @@ impl DashController {
                     markers.push(Marker {
                         pos: day_fraction(end),
                         kind: 2,
-                        ..Default::default()
                     });
                 }
             }
@@ -412,8 +374,6 @@ impl DashController {
                 markers.push(Marker {
                     pos: event.position,
                     kind: 3,
-                    label: event.title,
-                    later: false,
                 });
             }
         }
@@ -473,7 +433,7 @@ impl DashController {
 // Deck tab bar: what's next on each tab (docs/DECK-REDESIGN-AGENT.md §4.3)
 
 /// The Deck dashboard's tabs, as saved in the `dash_tab` setting.
-pub const DASH_TABS: [&str; 3] = ["timers", "alarms", "reminders"];
+pub const DASH_TABS: [&str; 3] = ["timers", "days", "reminders"];
 
 /// "6:30 AM" if it's today or within 12 hours, "WED 6:30 AM" within the week, else "22 DEC".
 fn when_short(at: NaiveDateTime, now: NaiveDateTime) -> String {
@@ -512,22 +472,31 @@ pub fn next_timer(timers: &[Timer], now: DateTime<Utc>) -> String {
         .unwrap_or_else(|| "PAUSED".into())
 }
 
-/// The next enabled alarm; `ALL OFF` if none is on; `NONE`.
-pub fn next_alarm(
-    alarms: &[Alarm],
-    now: NaiveDateTime,
-    to_local: impl Fn(DateTime<Utc>) -> NaiveDateTime,
-) -> String {
-    if alarms.is_empty() {
-        return "NONE".into();
+/// Days to the soonest countdown ("9 DAYS", "TOMORROW", "TODAY"); `NONE`. `countdowns`
+/// is sorted soonest first.
+pub fn next_countdown(countdowns: &[(i64, Countdown)]) -> String {
+    countdowns
+        .first()
+        .map(|(left, _)| days_left_label(*left))
+        .unwrap_or_else(|| "NONE".into())
+}
+
+/// A countdown's dashboard row, `left` days from `today`.
+fn countdown_row(c: &Countdown, left: i64, today: NaiveDate) -> CountdownRow {
+    let on = c.next(today).unwrap_or(c.date);
+    let (left, unit) = match left {
+        0 => ("TODAY".to_string(), ""),
+        1 => ("1".to_string(), "DAY"),
+        n => (n.to_string(), "DAYS"),
+    };
+    CountdownRow {
+        id: c.id as i32,
+        name: c.name.as_str().into(),
+        date: on.format("%a %-d %b").to_string().to_uppercase().into(),
+        left: left.into(),
+        unit: unit.into(),
+        repeat: if c.yearly { "YEARLY" } else { "ONCE" }.into(),
     }
-    alarms
-        .iter()
-        .filter(|a| a.enabled)
-        .filter_map(|a| a.next_fire_utc)
-        .min()
-        .map(|n| when_short(to_local(n), now))
-        .unwrap_or_else(|| "ALL OFF".into())
 }
 
 /// The next open reminder with a time; `OVERDUE` if one has passed; just the day if the
@@ -560,7 +529,7 @@ pub fn next_reminder(reminders: &[Reminder], now: NaiveDateTime) -> String {
 fn tab_for(cmd: &command::Command) -> Option<&'static str> {
     match cmd {
         command::Command::StartTimer { .. } => Some("timers"),
-        command::Command::AddAlarm { .. } => Some("alarms"),
+        command::Command::AddCountdown { .. } => Some("days"),
         command::Command::AddReminder { .. } => Some("reminders"),
         _ => None,
     }
@@ -582,12 +551,6 @@ mod tests {
     fn utc_now() -> DateTime<Utc> {
         Utc.from_utc_datetime(&now())
     }
-    fn at(day: u32, h: u32, m: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(2026, 12, day)
-            .unwrap()
-            .and_hms_opt(h, m, 0)
-            .unwrap()
-    }
     fn timer(left_secs: u64, paused: bool) -> Timer {
         let left = Duration::from_secs(left_secs);
         Timer {
@@ -598,15 +561,12 @@ mod tests {
             paused_left: paused.then_some(left),
         }
     }
-    fn alarm(fires: Option<NaiveDateTime>, enabled: bool) -> Alarm {
-        Alarm {
+    fn countdown(m: u32, d: u32, yearly: bool) -> Countdown {
+        Countdown {
             id: 1,
-            time_local: NaiveTime::from_hms_opt(6, 30, 0).unwrap(),
-            days: 0,
-            label: String::new(),
-            enabled,
-            sound: "chime".into(),
-            next_fire_utc: fires.map(|f| Utc.from_utc_datetime(&f)),
+            name: "Christmas".into(),
+            date: NaiveDate::from_ymd_opt(2026, m, d).unwrap(),
+            yearly,
         }
     }
     fn reminder(date: Option<u32>, time: Option<(u32, u32)>, done: bool) -> Reminder {
@@ -623,9 +583,6 @@ mod tests {
             updated_utc: utc_now(),
         }
     }
-    fn local(u: DateTime<Utc>) -> NaiveDateTime {
-        u.naive_utc()
-    }
 
     #[test]
     fn next_timer_is_the_running_one_that_ends_first() {
@@ -636,30 +593,25 @@ mod tests {
     }
 
     #[test]
-    fn next_alarm_formats_by_distance() {
-        assert_eq!(next_alarm(&[], now(), local), "NONE");
-        assert_eq!(next_alarm(&[alarm(None, false)], now(), local), "ALL OFF");
-        // Later today, and tomorrow morning within 12 hours: time only.
-        let today = [
-            alarm(Some(at(15, 17, 0)), true),
-            alarm(Some(at(16, 9, 0)), true),
-        ];
-        assert_eq!(next_alarm(&today, now(), local), "5:00 PM");
+    fn countdown_rows_and_the_next_one() {
+        let today = now().date();
+        let xmas = countdown(12, 25, true);
+        let row = countdown_row(&xmas, 10, today);
         assert_eq!(
-            next_alarm(&[alarm(Some(at(15, 22, 30)), true)], now(), local),
-            "10:30 PM"
+            (row.date.as_str(), row.left.as_str(), row.unit.as_str()),
+            ("FRI 25 DEC", "10", "DAYS")
         );
-        // More than 12 hours away: with the day.
+        assert_eq!(row.repeat, "YEARLY");
+        let on_the_day = countdown_row(&countdown(12, 15, false), 0, today);
         assert_eq!(
-            next_alarm(&[alarm(Some(at(16, 23, 0)), true)], now(), local),
-            "WED 11:00 PM"
+            (on_the_day.left.as_str(), on_the_day.unit.as_str()),
+            ("TODAY", "")
         );
-        // A switched-off alarm doesn't count.
-        let mixed = [
-            alarm(Some(at(15, 11, 0)), false),
-            alarm(Some(at(17, 6, 30)), true),
-        ];
-        assert_eq!(next_alarm(&mixed, now(), local), "THU 6:30 AM");
+        assert_eq!(countdown_row(&xmas, 1, today).unit, "DAY");
+
+        assert_eq!(next_countdown(&[]), "NONE");
+        assert_eq!(next_countdown(&[(10, xmas.clone())]), "10 DAYS");
+        assert_eq!(next_countdown(&[(1, xmas.clone()), (10, xmas)]), "TOMORROW");
     }
 
     #[test]

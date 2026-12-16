@@ -1333,7 +1333,7 @@ impl VoiceController {
     }
 }
 
-/// Clock summaries are uppercase labels ("ALARM · 7:00 AM · WEEKDAYS"), and voices spell
+/// Clock summaries are uppercase labels ("REMINDER · CALL MOM · TODAY 5:00 PM"), and voices spell
 /// out some uppercase words, so read them in lowercase, keeping AM and PM.
 pub fn speakable(label: &str) -> String {
     label
@@ -1440,8 +1440,8 @@ mod tests {
     #[test]
     fn summaries_read_in_lowercase() {
         assert_eq!(
-            speakable("ALARM · 7:00 AM · WEEKDAYS"),
-            "alarm · 7:00 AM · weekdays"
+            speakable("REMINDER · CALL MOM · TODAY 5:00 PM"),
+            "reminder · call mom · today 5:00 PM"
         );
     }
 

@@ -4,16 +4,16 @@ import { IdleScreen } from "idle.slint";
 import { Dashboard } from "dashboard.slint";
 import { AssistantScreen } from "assistant.slint";
 import { SettingsScreen } from "settings.slint";
-import { TimerTakeover, AlarmTakeover, LeafTakeover } from "takeover.slint";
+import { TimerTakeover, LeafTakeover } from "takeover.slint";
 import { TextButton } from "widgets/controls.slint";
 import { Leaf, Chat, Dash, Voice, Talk } from "state.slint";
 import { TalkPanel } from "talk.slint";
 
 export { Theme }
-export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, Leaf, Display, Voice, VoiceOption, Talk, TalkTurn, ConfigFile } from "state.slint";
+export { Dash, TimerRow, CountdownRow, ReminderRow, Marker, Ring, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, Leaf, Display, Voice, VoiceOption, Talk, TalkTurn, ConfigFile } from "state.slint";
 
 export enum Screen { idle, dashboard, assistant, settings }
-export enum Overlay { none, timer, alarm, leaf }
+export enum Overlay { none, timer, leaf }
 
 component Tab inherits Rectangle {
     in property <string> text;
@@ -114,7 +114,7 @@ export component AppWindow inherits Window {
     callback connect-calendar();
     callback disconnect-google();
 
-    // CLOSE asks once before quitting, because alarms stop when the app closes.
+    // CLOSE asks once before quitting, because timers stop ringing when the app closes.
     property <bool> confirm-close: false;
     // The Deck hides the tabs while confirming, so the short question fits.
     property <bool> deck-confirm: Theme.deck && root.confirm-close;
@@ -218,7 +218,7 @@ export component AppWindow inherits Window {
                         if root.confirm-close: HorizontalLayout {
                             spacing: 20 * Theme.u;
                             Label {
-                                text: Theme.deck ? "CLOSE? ALARMS WON’T RING" : "CLOSE THE CLOCK? ALARMS WON'T RING WHILE IT'S CLOSED";
+                                text: Theme.deck ? "CLOSE? TIMERS WON’T RING" : "CLOSE THE CLOCK? TIMERS AND REMINDERS WON'T RING WHILE IT'S CLOSED";
                                 color: Theme.accent-text;
                                 vertical-alignment: center;
                             }
@@ -348,7 +348,6 @@ export component AppWindow inherits Window {
         background: Theme.bg;
         TouchArea { }
         if root.overlay == Overlay.timer: TimerTakeover { }
-        if root.overlay == Overlay.alarm: AlarmTakeover { }
         if root.overlay == Overlay.leaf: LeafTakeover { }
     }
 

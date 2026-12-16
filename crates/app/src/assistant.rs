@@ -118,12 +118,12 @@ pub struct AssistantController {
 fn system_prompt() -> String {
     let now = Local::now();
     format!(
-        "You are the assistant built into a desk clock. You help with the time, alarms, timers, \
-         reminders, today's schedule, the weather, and quick everyday questions.\n\
+        "You are the assistant built into a desk clock. You help with the time, timers, \
+         reminders, day countdowns, today's schedule, the weather, and quick everyday questions.\n\
          It is {}.\n\
-         Use the tools to set timers, alarms and reminders, and to look up today's details or the \
-         weather; never claim you did something without calling the tool. Only set a timer, alarm \
-         or reminder when the user clearly asks for one; if a request is unclear, ask a short \
+         Use the tools to set timers and reminders, and to look up today's details, the day \
+         countdowns or the weather; never claim you did something without calling the tool. Only \
+         set a timer or reminder when the user clearly asks for one; if a request is unclear, ask a short \
          question instead. Give times with AM or PM.\n\
          Only state facts the tools gave you. Don't work out times or dates yourself, and don't \
          describe buttons or features you weren't told about.\n\
@@ -1219,8 +1219,6 @@ mod tests {
         assert!(done.iter().any(|d| d.starts_with("TIMER")), "{done:?}");
         let (_, done) = ask("remind me tomorrow at 9 am to call the bank");
         assert!(done.iter().any(|d| d.starts_with("REMINDER")), "{done:?}");
-        let (_, done) = ask("wake me up at 6:30 am on weekdays");
-        assert!(done.iter().any(|d| d.starts_with("ALARM")), "{done:?}");
         let (text, _) = ask("what timers and reminders do I have?");
         assert!(!text.trim().is_empty());
         let (text, done) = ask("how many teaspoons are in a tablespoon?");
@@ -1242,15 +1240,6 @@ mod tests {
                 .unwrap()
                 .iter()
                 .map(|r| (&r.text, r.due_date, r.due_time))
-                .collect::<Vec<_>>()
-        );
-        println!(
-            "alarms: {:?}",
-            store
-                .alarms()
-                .unwrap()
-                .iter()
-                .map(|a| (a.time_local, a.days))
                 .collect::<Vec<_>>()
         );
     }

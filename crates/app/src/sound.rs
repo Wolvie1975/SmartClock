@@ -1,4 +1,4 @@
-//! Alarm and timer sounds through `cpal` (PipeWire via the ALSA plugin on Fedora).
+//! Timer and notice sounds through `cpal` (PipeWire via the ALSA plugin on Fedora).
 //!
 //! Tones are synthesized, so no sound files ship yet. The output stream is opened
 //! when a sound starts and closed when it stops, so the app holds no audio device
@@ -11,8 +11,6 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pattern {
-    /// Two bell notes every 2 s.
-    Alarm,
     /// Three short beeps every second.
     Timer,
     /// Two soft bell notes every 4 s (Leaf charge done).
@@ -38,7 +36,7 @@ impl Sound {
     pub fn new() -> Self {
         Self {
             shared: Arc::new(Mutex::new(Shared {
-                pattern: Pattern::Alarm,
+                pattern: Pattern::Timer,
                 volume: 0.0,
                 sample: 0,
             })),
@@ -130,15 +128,6 @@ impl Sound {
 /// One sample of the pattern at time `t` seconds.
 fn synth(pattern: Pattern, t: f32) -> f32 {
     match pattern {
-        Pattern::Alarm => {
-            let p = t % 2.0;
-            bell(p, 880.0)
-                + if p >= 0.35 {
-                    bell(p - 0.35, 660.0)
-                } else {
-                    0.0
-                }
-        }
         Pattern::Timer => {
             let p = t % 1.0;
             [0.0, 0.15, 0.30]
