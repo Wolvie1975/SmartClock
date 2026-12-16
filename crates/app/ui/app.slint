@@ -6,10 +6,11 @@ import { AssistantScreen } from "assistant.slint";
 import { SettingsScreen } from "settings.slint";
 import { TimerTakeover, AlarmTakeover, LeafTakeover } from "takeover.slint";
 import { TextButton } from "widgets/controls.slint";
-import { Leaf, Chat, Dash, Voice } from "state.slint";
+import { Leaf, Chat, Dash, Voice, Talk } from "state.slint";
+import { TalkPanel } from "talk.slint";
 
 export { Theme }
-export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, Leaf, Display, Voice, VoiceOption } from "state.slint";
+export { Dash, TimerRow, AlarmRow, ReminderRow, Marker, Ring, AlarmPhase, Weather, HourCell, DayCell, Chat, ChatMsg, ConvRow, Google, CalendarEventRow, Leaf, Display, Voice, VoiceOption, Talk, TalkTurn } from "state.slint";
 
 export enum Screen { idle, dashboard, assistant, settings }
 export enum Overlay { none, timer, alarm, leaf }
@@ -129,7 +130,7 @@ export component AppWindow inherits Window {
             if event.text == " " && root.space-talking {
                 return accept; // key repeat while held
             }
-            if event.text == " " && Voice.push-to-talk && root.overlay == Overlay.none
+            if event.text == " " && Voice.push-to-talk && root.overlay == Overlay.none && !Talk.open
                 && root.screen != Screen.settings
                 && (root.screen == Screen.assistant ? Chat.input == "" : Dash.command == "") {
                 root.space-talking = true;
@@ -192,6 +193,12 @@ export component AppWindow inherits Window {
                         if !root.deck-confirm: Tab { text: "ASSISTANT"; active: root.screen == Screen.assistant; clicked => { root.screen = Screen.assistant; } }
                         if !root.deck-confirm: Tab { text: "SETTINGS";  active: root.screen == Screen.settings;  clicked => { root.screen = Screen.settings; } }
                         Rectangle { horizontal-stretch: 1; }
+                        // The microphone is open for the wake word.
+                        if Voice.listening && !root.confirm-close: Label {
+                            text: "● LISTENING";
+                            color: Theme.accent-text;
+                            vertical-alignment: center;
+                        }
                         VerticalLayout {
                             alignment: center;
                             Tab {
@@ -286,6 +293,12 @@ export component AppWindow inherits Window {
                     disconnect_google => { root.disconnect-google(); }
                 }
             }
+
+            // The wake-word conversation, over any screen (overlays still cover it).
+            if Talk.open: TalkPanel {
+                width: parent.width;
+                height: parent.height;
+            }
         }
     }
 
@@ -337,5 +350,15 @@ export component AppWindow inherits Window {
         if root.overlay == Overlay.timer: TimerTakeover { }
         if root.overlay == Overlay.alarm: AlarmTakeover { }
         if root.overlay == Overlay.leaf: LeafTakeover { }
+    }
+
+    // Wake word heard: a brief accent wash and border over everything, in case the
+    // chime can't be heard. No TouchArea, so taps go through.
+    Rectangle {
+        background: Theme.accent-fill.with-alpha(0.22);
+        border-width: 10 * Theme.u;
+        border-color: Theme.accent-fill;
+        opacity: Voice.flash ? 1 : 0;
+        animate opacity { duration: 220ms; easing: ease-out; }
     }
 }

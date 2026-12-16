@@ -75,27 +75,21 @@ pub struct Recorder {
 impl Recorder {
     /// Open the microphone (`None` = system default) and start recording.
     pub fn start(device: Option<&str>) -> anyhow::Result<Self> {
-        let device = pick_device(device)?;
-        let name = device.to_string();
-        let supported = device
-            .default_input_config()
-            .with_context(|| format!("microphone {name:?} has no usable format"))?;
-        let config = supported.config();
-        let rate = config.sample_rate;
         let shared = Arc::new(Shared {
-            samples: Mutex::new(Vec::with_capacity(rate as usize * 5)),
+            samples: Mutex::new(Vec::new()),
             level: AtomicU32::new(0),
         });
-        let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, config, shared.clone())?,
-            cpal::SampleFormat::I16 => build::<i16>(&device, config, shared.clone())?,
-            cpal::SampleFormat::U16 => build::<u16>(&device, config, shared.clone())?,
-            cpal::SampleFormat::I32 => build::<i32>(&device, config, shared.clone())?,
-            other => anyhow::bail!("unsupported microphone sample format {other:?}"),
-        };
-        stream
-            .play()
-            .with_context(|| format!("starting microphone {name:?}"))?;
+        let sink = shared.clone();
+        let mut limit = None;
+        let MonoStream { stream, rate, name } = open_mono(device, move |mono, rate| {
+            sink.level.store(rms(mono).to_bits(), Ordering::Relaxed);
+            let limit = *limit.get_or_insert((rate * MAX_SECONDS) as usize);
+            // The UI thread only takes this lock briefly, at the end of a recording.
+            if let Ok(mut buf) = sink.samples.lock() {
+                let room = limit.saturating_sub(buf.len());
+                buf.extend_from_slice(&mono[..mono.len().min(room)]);
+            }
+        })?;
         tracing::info!(device = %name, rate, "recording started");
         Ok(Self {
             stream,
@@ -133,28 +127,57 @@ impl Recorder {
     }
 }
 
+/// An open input stream that hands each block to a callback as mono samples.
+pub(crate) struct MonoStream {
+    pub stream: cpal::Stream,
+    /// Sample rate of the blocks.
+    pub rate: u32,
+    /// Microphone name.
+    pub name: String,
+}
+
+/// Open the microphone (`None` = system default) and call `on_block(mono, rate)` on the
+/// audio thread for every block. The stream runs until it's dropped.
+pub(crate) fn open_mono(
+    device: Option<&str>,
+    on_block: impl FnMut(&[f32], u32) + Send + 'static,
+) -> anyhow::Result<MonoStream> {
+    let device = pick_device(device)?;
+    let name = device.to_string();
+    let supported = device
+        .default_input_config()
+        .with_context(|| format!("microphone {name:?} has no usable format"))?;
+    let config = supported.config();
+    let rate = config.sample_rate;
+    let stream = match supported.sample_format() {
+        cpal::SampleFormat::F32 => build::<f32>(&device, config, on_block)?,
+        cpal::SampleFormat::I16 => build::<i16>(&device, config, on_block)?,
+        cpal::SampleFormat::U16 => build::<u16>(&device, config, on_block)?,
+        cpal::SampleFormat::I32 => build::<i32>(&device, config, on_block)?,
+        other => anyhow::bail!("unsupported microphone sample format {other:?}"),
+    };
+    stream
+        .play()
+        .with_context(|| format!("starting microphone {name:?}"))?;
+    Ok(MonoStream { stream, rate, name })
+}
+
 fn build<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
-    shared: Arc<Shared>,
+    mut on_block: impl FnMut(&[f32], u32) + Send + 'static,
 ) -> anyhow::Result<cpal::Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
 {
     let channels = usize::from(config.channels).max(1);
-    let limit = (config.sample_rate * MAX_SECONDS) as usize;
+    let rate = config.sample_rate;
     let stream = device.build_input_stream(
         config,
         move |data: &[T], _| {
             let block: Vec<f32> = data.iter().map(|s| s.to_sample::<f32>()).collect();
-            let mono = to_mono(&block, channels);
-            shared.level.store(rms(&mono).to_bits(), Ordering::Relaxed);
-            // The UI thread only takes this lock briefly, at the end of a recording.
-            if let Ok(mut buf) = shared.samples.lock() {
-                let room = limit.saturating_sub(buf.len());
-                buf.extend_from_slice(&mono[..mono.len().min(room)]);
-            }
+            on_block(&to_mono(&block, channels), rate);
         },
         |e| tracing::warn!("microphone stream error: {e}"),
         None,

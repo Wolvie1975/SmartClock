@@ -83,11 +83,7 @@ impl Transcriber {
         }
 
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        let threads = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-            .clamp(1, 8);
-        params.set_n_threads(threads as i32);
+        params.set_n_threads(threads() as i32);
         let language = match self.language.as_str() {
             "" | "auto" => None,
             l => Some(l),
@@ -121,6 +117,23 @@ impl Transcriber {
         }
         Ok(text)
     }
+}
+
+/// Whisper's threads. It slows down badly when it has to fight the microphone, the
+/// screen and the wake-word listener for cores, so two are left free.
+/// `SMART_CLOCK_WHISPER_THREADS` overrides it, for measuring.
+fn threads() -> usize {
+    if let Some(n) = std::env::var("SMART_CLOCK_WHISPER_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    {
+        return n.clamp(1, 16);
+    }
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .saturating_sub(2)
+        .clamp(1, 8)
 }
 
 /// Trim, collapse whitespace, and drop what Whisper invents from silence.
@@ -202,7 +215,16 @@ mod tests {
             duration: std::time::Duration::from_secs_f32(samples.len() as f32 / 16_000.0),
             samples,
         };
-        let t = Transcriber::load(Model::for_language(ModelSize::Tiny, "en"), "en").unwrap();
+        let t = Transcriber::load(
+            Model::for_language(
+                ModelSize::parse(
+                    &std::env::var("VOICE_TEST_MODEL").unwrap_or_else(|_| "tiny".into()),
+                ),
+                "en",
+            ),
+            "en",
+        )
+        .unwrap();
         let text = t.transcribe(&audio).unwrap();
         println!("heard: {text}");
         assert!(text.to_lowercase().contains("ask not what your country"));

@@ -9,12 +9,16 @@
 //! - [`models`]: Whisper model files and their one-time download.
 //! - [`transcribe`]: local speech-to-text with Whisper.
 //! - [`speak`]: spoken replies through the system voice.
+//! - [`wake`]: the user's wake phrase, and a listener that hears it and records the request.
+//! - [`mfcc`]: the speech features the wake word is matched on.
 
 pub mod capture;
+pub mod mfcc;
 pub mod models;
 pub mod resample;
 pub mod speak;
 pub mod transcribe;
+pub mod wake;
 
 /// The sample rate Whisper (and the wake-word detector) expects.
 pub const WHISPER_RATE: u32 = 16_000;

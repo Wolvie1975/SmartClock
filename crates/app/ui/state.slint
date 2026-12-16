@@ -263,9 +263,48 @@ export global Voice {
     in property <float> test-level;               // TEST MIC meter
     in property <string> mic-status;
     in property <string> voice-status;            // "" or why the system voice can't speak
+    // Wake word
+    in property <bool> listening;                 // the wake word is being listened for (header)
+    in property <bool> flash;                     // the wake word was just heard: flash the window
+    in-out property <bool> pick-wake;
+    in-out property <string> pick-sensitivity: "normal"; // low | normal | high
+    in property <bool> wake-trained;
+    in property <bool> wake-recording;            // recording a sample of the phrase
+    in property <int> wake-samples;               // samples recorded so far (0..3)
+    in property <string> wake-status;
+    in property <string> wake-heard;              // "LAST HEARD 8:42 AM · MATCH 0.92"
+    callback wake-record();                       // record the next sample
+    callback wake-reset();                        // forget the phrase, start over
+
     callback refresh();                           // Settings opened or the model pick changed
     callback download();
     callback test-mic();
     callback test-voice();
     callback save-settings();
+}
+
+// The conversation that opens when the wake word is heard. Temporary: it closes a while
+// after the last reply, and nothing in it is saved.
+export struct TalkTurn {
+    question: string,
+    reply: string,
+    actions: string,        // what it changed, e.g. "TIMER · PASTA · 5 MIN"
+    route: string,          // "CLOUD · CLAUDE-OPUS-5-5", empty for clock commands
+    busy: bool,
+    can-undo: bool,
+}
+
+export global Talk {
+    in property <bool> open;
+    in property <[TalkTurn]> turns;
+    // listening | transcribing | countdown | editing | done
+    in property <string> phase: "done";
+    in property <string> status;              // e.g. "SENDING IN 3", or a notice
+    in-out property <string> draft;           // the request under review
+    in property <int> focus-draft;            // bumped to focus the draft for editing
+    callback close();                         // × or ESC
+    callback touched();                       // any tap: keeps it open
+    callback edit();                          // tap the request during the countdown
+    callback send(string);
+    callback undo();                          // the latest turn
 }

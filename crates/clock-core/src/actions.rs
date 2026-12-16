@@ -42,14 +42,15 @@ pub fn apply(
         Command::StartTimer { name, duration } => {
             let name = name.unwrap_or_else(|| duration_label(duration));
             let t = store.add_timer(&name, duration, now_utc)?;
-            Applied::new(
-                format!(
-                    "TIMER · {} · {}",
-                    t.name.to_uppercase(),
-                    duration_label(duration)
-                ),
-                Some(Undo::DeleteTimer(t.id)),
-            )
+            let length = duration_label(duration);
+            let name = t.name.to_uppercase();
+            // An unnamed timer is named after its length: don't say it twice.
+            let summary = if name == length {
+                format!("TIMER · {length}")
+            } else {
+                format!("TIMER · {name} · {length}")
+            };
+            Applied::new(summary, Some(Undo::DeleteTimer(t.id)))
         }
         Command::AddAlarm { time, days, label } => {
             let a = store.add_alarm(time, days, label.as_deref().unwrap_or(""), now_local)?;
@@ -170,7 +171,7 @@ mod tests {
 
         let b = run(&s, "timer 20m");
         assert_eq!(s.timers().unwrap()[0].name, "20 MIN");
-        assert_eq!(b.summary, "TIMER · 20 MIN · 20 MIN");
+        assert_eq!(b.summary, "TIMER · 20 MIN");
     }
 
     #[test]

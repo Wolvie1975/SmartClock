@@ -7,10 +7,15 @@
 //!
 //! Replies to a spoken request are read aloud with the system voice, except during
 //! night-dimming hours. MIC or ESC stops the voice.
+//!
+//! The wake word opens a conversation panel instead: the request is transcribed, shown
+//! for a short countdown (tap to edit, ESC to cancel) and sent like a typed command.
+//! The panel shows the exchange and closes on its own a while after the last reply.
 
-use crate::{AppWindow, Chat, Dash, Screen, Voice, VoiceOption};
+use crate::sound::{Pattern, Sound};
+use crate::{AppWindow, Chat, Dash, Overlay, Screen, Talk, TalkTurn, Voice, VoiceOption};
 use clock_core::Store;
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model as _, ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -22,6 +27,7 @@ use voice::{
     models::{self, Model, ModelSize},
     speak::Speaker,
     transcribe::Transcriber,
+    wake::{self, Listener, Sensitivity, WakeEvent},
 };
 
 /// A press shorter than this is a tap: recording goes on until the next press.
@@ -32,6 +38,16 @@ const MESSAGE_FOR: Duration = Duration::from_secs(4);
 const ARMED_FOR: Duration = Duration::from_secs(120);
 /// Level meter and result polling.
 const POLL: Duration = Duration::from_millis(50);
+/// A wake-word request is sent this long after it is shown, unless stopped.
+const COUNTDOWN: Duration = Duration::from_secs(3);
+/// How long the "listening" chime plays.
+const CHIME_FOR: Duration = Duration::from_millis(600);
+/// The listener records at most 10 s of request; past this, something went wrong.
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(15);
+/// The conversation closes this long after the last reply, unless touched.
+const TALK_CLOSE_AFTER: Duration = Duration::from_secs(20);
+/// Or this long after a notice, when nothing was asked.
+const TALK_NOTICE_FOR: Duration = Duration::from_secs(6);
 /// Length of Settings → TEST MIC.
 const MIC_TEST: Duration = Duration::from_secs(3);
 const DEFAULT_MODEL: &str = "base";
@@ -55,6 +71,15 @@ impl VoiceBox {
     }
 }
 
+/// What a conversation turn was, for UNDO.
+#[derive(Clone, Copy)]
+enum TurnKind {
+    /// Answered by the assistant (the dashboard answer card).
+    Assistant,
+    /// A built-in clock command.
+    Clock,
+}
+
 enum Mode {
     Idle,
     Recording {
@@ -71,10 +96,22 @@ enum Mode {
         rec: Box<Recorder>,
         until: Instant,
     },
+    /// Settings: recording one sample of the wake phrase.
+    WakeSample {
+        rec: Box<Recorder>,
+        until: Instant,
+    },
+    /// The wake word was heard; the listener is recording the request.
+    WakeCapture {
+        /// Give up if the listener never reports back.
+        until: Instant,
+    },
     /// Whisper is working on the recording.
     Transcribing {
         target: VoiceBox,
         id: u64,
+        /// Started by the wake word: the result goes to the conversation.
+        wake: bool,
     },
 }
 
@@ -116,6 +153,23 @@ pub struct VoiceController {
     /// The system voice; `None` if it isn't available (`speaker_failed`).
     speaker: RefCell<Option<Speaker>>,
     speaker_failed: Cell<bool>,
+    /// Listening for the wake word (Settings → WAKE WORD, saved).
+    listener: RefCell<Option<Listener>>,
+    wake_tx: mpsc::Sender<WakeEvent>,
+    wake_rx: mpsc::Receiver<WakeEvent>,
+    /// Settings: checked recordings of the phrase so far.
+    wake_samples: RefCell<Vec<Vec<f32>>>,
+    /// The wake-word conversation: its turns, and what each one was.
+    talk_turns: Rc<VecModel<TalkTurn>>,
+    talk_kinds: RefCell<Vec<TurnKind>>,
+    /// The latest turn is an assistant reply still arriving (mirrored from the card).
+    talk_pending: Cell<bool>,
+    /// The request under review is sent at this time.
+    send_at: Cell<Option<Instant>>,
+    /// The conversation closes at this time.
+    close_at: Cell<Option<Instant>>,
+    sound: RefCell<Sound>,
+    chime_until: Cell<Option<Instant>>,
     poll: Timer,
 }
 
@@ -123,6 +177,7 @@ impl VoiceController {
     pub fn install(ui: &AppWindow, store: Rc<Store>) -> anyhow::Result<Rc<Self>> {
         let (work_tx, work_rx) = mpsc::channel();
         let (done_tx, done_rx) = mpsc::channel();
+        let (wake_tx, wake_rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("whisper".into())
             .spawn(move || worker(work_rx, done_tx))?;
@@ -138,6 +193,17 @@ impl VoiceController {
             armed: Cell::new(None),
             speaker: RefCell::new(None),
             speaker_failed: Cell::new(false),
+            listener: RefCell::new(None),
+            wake_tx,
+            wake_rx,
+            wake_samples: RefCell::new(Vec::new()),
+            talk_turns: Rc::new(VecModel::default()),
+            talk_kinds: RefCell::new(Vec::new()),
+            talk_pending: Cell::new(false),
+            send_at: Cell::new(None),
+            close_at: Cell::new(None),
+            sound: RefCell::new(Sound::new()),
+            chime_until: Cell::new(None),
             poll: Timer::default(),
         });
 
@@ -183,6 +249,25 @@ impl VoiceController {
         on!(on_test_mic, |c, ui| c.test_mic(ui));
         on!(on_test_voice, |c, ui| c.test_voice(ui));
         on!(on_save_settings, |c, ui| c.save_picks(ui));
+        on!(on_wake_record, |c, ui| c.wake_record(ui));
+        on!(on_wake_reset, |c, ui| c.wake_reset(ui));
+        this.refresh_wake(ui);
+        this.apply_wake(ui);
+
+        let t = ui.global::<Talk>();
+        t.set_turns(ModelRc::from(this.talk_turns.clone()));
+        macro_rules! talk {
+            ($cb:ident, |$c:ident, $ui:ident| $body:expr) => {{
+                let (c, weak) = (Rc::downgrade(&this), ui.as_weak());
+                t.$cb(move || with(&c, &weak, |$c, $ui| $body));
+            }};
+        }
+        talk!(on_close, |c, ui| c.talk_close(ui));
+        talk!(on_touched, |c, _ui| c.talk_touched());
+        talk!(on_edit, |c, ui| c.talk_edit(ui));
+        talk!(on_undo, |c, ui| c.talk_undo(ui));
+        let (c, weak) = (Rc::downgrade(&this), ui.as_weak());
+        t.on_send(move |text| with(&c, &weak, |c, ui| c.talk_send(ui, &text)));
 
         let (c, weak) = (Rc::downgrade(&this), ui.as_weak());
         v.on_press(move |source| with(&c, &weak, |c, ui| c.press(ui, &source)));
@@ -316,7 +401,11 @@ impl VoiceController {
         let (model, language) = self.model();
         let id = self.next_id.get();
         self.next_id.set(id + 1);
-        *self.mode.borrow_mut() = Mode::Transcribing { target, id };
+        *self.mode.borrow_mut() = Mode::Transcribing {
+            target,
+            id,
+            wake: false,
+        };
         self.show(ui, target, "working", "TRANSCRIBING ON THIS DEVICE …");
         let _ = self.work.send(Work::Transcribe {
             id,
@@ -328,6 +417,10 @@ impl VoiceController {
 
     /// ESC: stop speaking, cancel a recording or transcription, clear a message.
     fn escape(&self, ui: &AppWindow) -> bool {
+        if ui.global::<Talk>().get_open() {
+            self.talk_escape(ui);
+            return true;
+        }
         let mut did = self.stop_speaking();
         let mode = std::mem::replace(&mut *self.mode.borrow_mut(), Mode::Idle);
         // A recording is dropped unheard; a transcription's result is ignored when it lands.
@@ -336,6 +429,12 @@ impl VoiceController {
             Mode::MicTest { .. } => {
                 ui.global::<Voice>().set_test_level(0.0);
                 ui.global::<Voice>().set_mic_status("".into());
+                did = true;
+            }
+            Mode::WakeSample { .. } => {
+                ui.global::<Voice>().set_test_level(0.0);
+                ui.global::<Voice>().set_wake_recording(false);
+                self.refresh_wake(ui);
                 did = true;
             }
             _ => did = true,
@@ -357,7 +456,7 @@ impl VoiceController {
                     false,
                 )
             }
-            Mode::MicTest { rec, until } => {
+            Mode::MicTest { rec, until } | Mode::WakeSample { rec, until } => {
                 ui.global::<Voice>().set_test_level(rec.level());
                 (false, Instant::now() >= *until)
             }
@@ -367,7 +466,36 @@ impl VoiceController {
             self.finish(ui);
         }
         if test_over {
-            self.finish_mic_test(ui);
+            if matches!(&*self.mode.borrow(), Mode::WakeSample { .. }) {
+                self.finish_wake_sample(ui);
+            } else {
+                self.finish_mic_test(ui);
+            }
+        }
+        if self.chime_until.get().is_some_and(|t| Instant::now() >= t) {
+            self.chime_until.set(None);
+            self.sound.borrow_mut().stop();
+            ui.global::<Voice>().set_flash(false);
+        }
+        // Safety net: never leave the conversation on LISTENING.
+        let stuck =
+            matches!(&*self.mode.borrow(), Mode::WakeCapture { until } if Instant::now() >= *until);
+        if stuck {
+            *self.mode.borrow_mut() = Mode::Idle;
+            self.talk_settle(ui, "DIDN'T HEAR A REQUEST");
+        }
+        self.talk_tick(ui);
+        while let Ok(event) = self.wake_rx.try_recv() {
+            self.on_wake_event(ui, event);
+        }
+        // The listener ignores the microphone while anything else is using it or
+        // a request is under way.
+        if let Some(l) = self.listener.borrow().as_ref() {
+            // Not while it records a request after the wake word: that's its own job.
+            let busy = !matches!(&*self.mode.borrow(), Mode::Idle | Mode::WakeCapture { .. })
+                || self.send_at.get().is_some()
+                || ui.get_overlay() != Overlay::None;
+            l.pause(busy);
         }
 
         while let Ok(done) = self.done.try_recv() {
@@ -407,11 +535,19 @@ impl VoiceController {
                     }
                 }
                 Done::Text(id, res) => {
-                    let target = match &*self.mode.borrow() {
-                        Mode::Transcribing { target, id: want } if *want == id => *target,
+                    let (target, wake) = match &*self.mode.borrow() {
+                        Mode::Transcribing {
+                            target,
+                            id: want,
+                            wake,
+                        } if *want == id => (*target, *wake),
                         _ => continue, // cancelled with ESC
                     };
                     *self.mode.borrow_mut() = Mode::Idle;
+                    if wake {
+                        self.talk_transcribed(ui, res);
+                        continue;
+                    }
                     match res {
                         Ok(text) => {
                             self.hide(ui);
@@ -496,6 +632,12 @@ impl VoiceController {
         v.set_pick_speak(self.setting("voice_speak_replies", "voice").into());
         v.set_pick_voice(self.setting("voice_voice", "").into());
         v.set_pick_speed(self.setting("voice_speed", "1.0").into());
+        v.set_pick_wake(self.setting("voice_wake", "false") == "true");
+        v.set_pick_sensitivity(
+            Sensitivity::parse(&self.setting("voice_wake_sensitivity", "normal"))
+                .id()
+                .into(),
+        );
     }
 
     /// The model and language picked in Settings (maybe not saved yet).
@@ -643,6 +785,11 @@ impl VoiceController {
             ("voice_speak_replies", v.get_pick_speak().to_string()),
             ("voice_voice", v.get_pick_voice().to_string()),
             ("voice_speed", v.get_pick_speed().to_string()),
+            ("voice_wake", v.get_pick_wake().to_string()),
+            (
+                "voice_wake_sensitivity",
+                v.get_pick_sensitivity().to_string(),
+            ),
         ];
         let mut ok = true;
         for (key, value) in pairs {
@@ -655,6 +802,475 @@ impl VoiceController {
             ui.set_settings_save_status("SAVE FAILED".into());
         }
         v.set_push_to_talk(ptt);
+        // The microphone or sensitivity may have changed: start listening afresh.
+        self.apply_wake(ui);
+        self.refresh_wake(ui);
+    }
+
+    // -----------------------------------------------------------------------
+    // Wake word
+
+    /// Start (or stop) listening to match the saved settings.
+    fn apply_wake(&self, ui: &AppWindow) {
+        let v = ui.global::<Voice>();
+        // Dropping the old listener closes its microphone.
+        *self.listener.borrow_mut() = None;
+        v.set_listening(false);
+        if self.setting("voice_wake", "false") != "true" || !wake::is_trained() {
+            return;
+        }
+        let mic = self.setting("voice_mic", "");
+        let sensitivity = Sensitivity::parse(&self.setting("voice_wake_sensitivity", "normal"));
+        match Listener::start(
+            (!mic.is_empty()).then_some(mic),
+            sensitivity,
+            self.wake_tx.clone(),
+        ) {
+            Ok(l) => {
+                *self.listener.borrow_mut() = Some(l);
+                v.set_listening(true);
+            }
+            Err(e) => {
+                tracing::warn!("listening for the wake word failed: {e:#}");
+                v.set_wake_status(
+                    format!("COULDN'T LISTEN · {}", e.to_string().to_uppercase()).into(),
+                );
+            }
+        }
+    }
+
+    /// The PHRASE row in Settings.
+    fn refresh_wake(&self, ui: &AppWindow) {
+        let v = ui.global::<Voice>();
+        let trained = wake::is_trained();
+        let done = self.wake_samples.borrow().len();
+        v.set_wake_trained(trained);
+        v.set_wake_samples(done as i32);
+        let status = if trained {
+            if v.get_listening() {
+                "READY · SAY IT TO WAKE THE CLOCK".to_string()
+            } else {
+                "RECORDED · TURN ON WAKE WORD AND SAVE".to_string()
+            }
+        } else if done == 0 {
+            "NOT RECORDED · SAY THE SAME PHRASE 3 TIMES".to_string()
+        } else {
+            format!(
+                "{done} OF {} RECORDED · RECORD THE NEXT",
+                wake::SAMPLES_NEEDED
+            )
+        };
+        v.set_wake_status(status.into());
+    }
+
+    /// Record the next sample of the phrase.
+    fn wake_record(&self, ui: &AppWindow) {
+        if !matches!(&*self.mode.borrow(), Mode::Idle) || wake::is_trained() {
+            return;
+        }
+        let v = ui.global::<Voice>();
+        let mic = v.get_pick_mic();
+        match Recorder::start((!mic.is_empty()).then_some(mic.as_str())) {
+            Ok(rec) => {
+                *self.mode.borrow_mut() = Mode::WakeSample {
+                    rec: Box::new(rec),
+                    until: Instant::now() + Duration::from_secs_f32(wake::SAMPLE_SECONDS),
+                };
+                v.set_wake_recording(true);
+                v.set_wake_status("SAY YOUR PHRASE NOW".into());
+            }
+            Err(e) => {
+                tracing::warn!("starting the microphone failed: {e:#}");
+                v.set_wake_status(e.to_string().to_uppercase().into());
+            }
+        }
+    }
+
+    fn finish_wake_sample(&self, ui: &AppWindow) {
+        let Mode::WakeSample { rec, .. } =
+            std::mem::replace(&mut *self.mode.borrow_mut(), Mode::Idle)
+        else {
+            return;
+        };
+        let audio = rec.finish();
+        let v = ui.global::<Voice>();
+        v.set_test_level(0.0);
+        v.set_wake_recording(false);
+        let trimmed = match wake::check_sample(&audio) {
+            Ok(t) => t,
+            Err(e) => {
+                self.refresh_wake(ui);
+                v.set_wake_status(
+                    format!("{} · TRY AGAIN", e.replace(": ", " · ").to_uppercase()).into(),
+                );
+                return;
+            }
+        };
+        self.wake_samples.borrow_mut().push(trimmed);
+        if self.wake_samples.borrow().len() < wake::SAMPLES_NEEDED {
+            return self.refresh_wake(ui);
+        }
+        let samples = std::mem::take(&mut *self.wake_samples.borrow_mut());
+        let built = wake::build_reference(&samples);
+        // Listen with the new phrase if the wake word is on.
+        self.apply_wake(ui);
+        self.refresh_wake(ui);
+        if let Err(e) = built {
+            tracing::warn!("building the wake word failed: {e:#}");
+            v.set_wake_status(
+                format!(
+                    "{} · RECORD AGAIN",
+                    e.to_string().replace(": ", " · ").to_uppercase()
+                )
+                .into(),
+            );
+        }
+    }
+
+    /// RECORD AGAIN: forget the phrase and start over.
+    fn wake_reset(&self, ui: &AppWindow) {
+        if let Err(e) = wake::forget() {
+            tracing::warn!("deleting the wake word failed: {e}");
+        }
+        self.wake_samples.borrow_mut().clear();
+        *self.listener.borrow_mut() = None;
+        ui.global::<Voice>().set_listening(false);
+        ui.global::<Voice>().set_wake_heard("".into());
+        self.refresh_wake(ui);
+    }
+
+    fn on_wake_event(&self, ui: &AppWindow, event: WakeEvent) {
+        match event {
+            WakeEvent::Heard { score } => {
+                let v = ui.global::<Voice>();
+                v.set_wake_heard(
+                    format!(
+                        "LAST HEARD {} · MATCH {score:.2}",
+                        chrono::Local::now().format("%-I:%M %p")
+                    )
+                    .into(),
+                );
+                if !matches!(&*self.mode.borrow(), Mode::Idle) || ui.get_overlay() != Overlay::None
+                {
+                    return;
+                }
+                // Don't throw away a request that is being reviewed or edited.
+                let t = ui.global::<Talk>();
+                if t.get_open() && matches!(t.get_phase().as_str(), "countdown" | "editing") {
+                    return;
+                }
+                self.stop_speaking();
+                // Load the model while the request is spoken, not after it.
+                let (model, language) = self.model();
+                if model.is_downloaded() {
+                    let _ = self.work.send(Work::Warm { model, language });
+                }
+                if ui.get_screen() == Screen::Idle {
+                    ui.invoke_activity(); // wakes the screen
+                }
+                self.sound.borrow_mut().play(Pattern::Listen, 0.7);
+                v.set_flash(true);
+                self.chime_until.set(Some(Instant::now() + CHIME_FOR));
+                *self.mode.borrow_mut() = Mode::WakeCapture {
+                    until: Instant::now() + CAPTURE_TIMEOUT,
+                };
+                self.talk_open(ui);
+                self.talk_phase(ui, "listening", "");
+            }
+            WakeEvent::Request(audio) => {
+                if !matches!(&*self.mode.borrow(), Mode::WakeCapture { .. }) {
+                    return; // cancelled
+                }
+                let (model, language) = self.model();
+                if !model.is_downloaded() {
+                    *self.mode.borrow_mut() = Mode::Idle;
+                    if self.downloading.get().is_none() {
+                        self.start_download(ui, model, None);
+                    }
+                    return self.talk_settle(
+                        ui,
+                        "THE SPEECH MODEL IS DOWNLOADING · TRY AGAIN IN A MINUTE",
+                    );
+                }
+                let id = self.next_id.get();
+                self.next_id.set(id + 1);
+                *self.mode.borrow_mut() = Mode::Transcribing {
+                    target: VoiceBox::Dash,
+                    id,
+                    wake: true,
+                };
+                self.talk_phase(ui, "transcribing", "");
+                let _ = self.work.send(Work::Transcribe {
+                    id,
+                    audio,
+                    model,
+                    language,
+                });
+            }
+            WakeEvent::NothingSaid => {
+                if !matches!(&*self.mode.borrow(), Mode::WakeCapture { .. }) {
+                    return;
+                }
+                *self.mode.borrow_mut() = Mode::Idle;
+                self.talk_settle(ui, "DIDN'T HEAR A REQUEST");
+            }
+            WakeEvent::Failed(e) => {
+                tracing::warn!("the wake-word listener stopped: {e}");
+                *self.listener.borrow_mut() = None;
+                let v = ui.global::<Voice>();
+                v.set_listening(false);
+                v.set_wake_status(format!("STOPPED LISTENING · {}", e.to_uppercase()).into());
+                if matches!(&*self.mode.borrow(), Mode::WakeCapture { .. }) {
+                    *self.mode.borrow_mut() = Mode::Idle;
+                    self.talk_settle(ui, "STOPPED LISTENING");
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // The wake-word conversation
+
+    fn talk_open(&self, ui: &AppWindow) {
+        let t = ui.global::<Talk>();
+        if !t.get_open() {
+            self.talk_turns.set_vec(Vec::new());
+            self.talk_kinds.borrow_mut().clear();
+            self.talk_pending.set(false);
+            t.set_draft("".into());
+            t.set_open(true);
+        }
+        self.close_at.set(None);
+    }
+
+    fn talk_phase(&self, ui: &AppWindow, phase: &str, status: &str) {
+        let t = ui.global::<Talk>();
+        t.set_phase(phase.into());
+        t.set_status(status.into());
+    }
+
+    /// Nothing is under way any more: show `status`, and close after a pause.
+    fn talk_settle(&self, ui: &AppWindow, status: &str) {
+        self.send_at.set(None);
+        self.talk_phase(ui, "done", status);
+        if !self.talk_pending.get() {
+            let wait = if self.talk_turns.row_count() == 0 {
+                TALK_NOTICE_FOR
+            } else {
+                TALK_CLOSE_AFTER
+            };
+            self.close_at.set(Some(Instant::now() + wait));
+        }
+    }
+
+    /// Whisper is done with a wake-word request: show it for review, then send it.
+    fn talk_transcribed(&self, ui: &AppWindow, res: Result<String, String>) {
+        match res {
+            Ok(text) if !text.trim().is_empty() => {
+                ui.global::<Talk>().set_draft(text.trim().into());
+                self.send_at.set(Some(Instant::now() + COUNTDOWN));
+                self.talk_phase(ui, "countdown", "");
+                self.talk_tick(ui);
+            }
+            Ok(_) => self.talk_settle(ui, "DIDN'T CATCH THAT"),
+            Err(e) => self.talk_settle(ui, &e.replace(": ", " · ").to_uppercase()),
+        }
+    }
+
+    /// Count down to sending, follow a reply as it arrives, and close when it's time.
+    fn talk_tick(&self, ui: &AppWindow) {
+        let t = ui.global::<Talk>();
+        if !t.get_open() {
+            return;
+        }
+        if let Some(at) = self.send_at.get() {
+            let left = at.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                self.send_at.set(None);
+                self.talk_send(ui, &t.get_draft());
+            } else {
+                let status = format!("SENDING IN {}", left.as_secs() + 1);
+                if t.get_status() != status.as_str() {
+                    t.set_status(status.into());
+                }
+            }
+        }
+        // The reply goes to the dashboard's answer card; show it here as well.
+        if self.talk_pending.get() {
+            let last = self.talk_turns.row_count().saturating_sub(1);
+            if let Some(row) = self.talk_turns.row_data(last) {
+                let d = ui.global::<Dash>();
+                let done = !d.get_answer_busy() || !d.get_answer_visible();
+                let now = TalkTurn {
+                    reply: d.get_answer_text(),
+                    actions: d.get_answer_actions(),
+                    route: d.get_answer_route(),
+                    busy: !done,
+                    can_undo: d.get_answer_can_undo(),
+                    ..row.clone()
+                };
+                if now != row {
+                    self.talk_turns.set_row_data(last, now);
+                }
+                if done {
+                    self.talk_pending.set(false);
+                    if t.get_phase() == "done" {
+                        self.close_at.set(Some(Instant::now() + TALK_CLOSE_AFTER));
+                    }
+                }
+            }
+        }
+        if self.close_at.get().is_some_and(|at| Instant::now() >= at) {
+            // Let it finish reading the reply aloud.
+            let speaking = self
+                .speaker
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.is_speaking());
+            if speaking {
+                self.close_at
+                    .set(Some(Instant::now() + Duration::from_secs(2)));
+            } else {
+                self.talk_close(ui);
+            }
+        }
+    }
+
+    /// Send a request from the conversation, as if it were typed in the command bar.
+    fn talk_send(&self, ui: &AppWindow, text: &str) {
+        let text = text.trim().to_string();
+        let t = ui.global::<Talk>();
+        if text.is_empty() || !t.get_open() {
+            return;
+        }
+        self.send_at.set(None);
+        // Only the newest turn can be undone from here.
+        for i in 0..self.talk_turns.row_count() {
+            if let Some(mut row) = self.talk_turns.row_data(i) {
+                if row.can_undo {
+                    row.can_undo = false;
+                    self.talk_turns.set_row_data(i, row);
+                }
+            }
+        }
+        self.talk_turns.push(TalkTurn {
+            question: text.as_str().into(),
+            busy: true,
+            ..Default::default()
+        });
+        t.set_draft("".into());
+        self.talk_phase(ui, "done", "");
+        self.close_at.set(None);
+
+        // Spoken, so the reply is read aloud (unless Settings says otherwise).
+        self.armed.set(Some((VoiceBox::Dash, Instant::now())));
+        let d = ui.global::<Dash>();
+        d.set_result("".into());
+        d.invoke_submit(text.into());
+        self.armed.set(None);
+
+        let last = self.talk_turns.row_count() - 1;
+        let result = d.get_result();
+        if result.is_empty() {
+            // Went to the assistant: follow the answer card.
+            self.talk_kinds.borrow_mut().push(TurnKind::Assistant);
+            self.talk_pending.set(true);
+            self.talk_tick(ui);
+        } else {
+            // A clock command (or a notice): done already.
+            self.talk_kinds.borrow_mut().push(TurnKind::Clock);
+            let mut row = self.talk_turns.row_data(last).unwrap_or_default();
+            row.actions = result;
+            row.busy = false;
+            row.can_undo = d.get_can_undo();
+            self.talk_turns.set_row_data(last, row);
+            self.close_at.set(Some(Instant::now() + TALK_CLOSE_AFTER));
+        }
+    }
+
+    fn talk_undo(&self, ui: &AppWindow) {
+        let last = self.talk_turns.row_count().saturating_sub(1);
+        let (Some(mut row), Some(kind)) = (
+            self.talk_turns.row_data(last),
+            self.talk_kinds.borrow().last().copied(),
+        ) else {
+            return;
+        };
+        let d = ui.global::<Dash>();
+        match kind {
+            TurnKind::Assistant => {
+                d.invoke_answer_undo();
+                row.actions = d.get_answer_actions();
+                row.can_undo = d.get_answer_can_undo();
+            }
+            TurnKind::Clock => {
+                d.invoke_undo();
+                row.actions = d.get_result();
+                row.can_undo = false;
+            }
+        }
+        self.talk_turns.set_row_data(last, row);
+        self.talk_touched();
+    }
+
+    /// A tap keeps the conversation open a while longer.
+    fn talk_touched(&self) {
+        if self.close_at.get().is_some() {
+            self.close_at.set(Some(Instant::now() + TALK_CLOSE_AFTER));
+        }
+    }
+
+    /// The request was tapped during the countdown: stop it and edit the text.
+    fn talk_edit(&self, ui: &AppWindow) {
+        if self.send_at.take().is_some() {
+            self.talk_phase(ui, "editing", "");
+            let t = ui.global::<Talk>();
+            t.set_focus_draft(t.get_focus_draft().wrapping_add(1));
+        }
+    }
+
+    /// ESC: stop the voice; else cancel the request under way; else close.
+    fn talk_escape(&self, ui: &AppWindow) {
+        if self.stop_speaking() {
+            self.talk_touched();
+            return;
+        }
+        let t = ui.global::<Talk>();
+        let phase = t.get_phase();
+        if phase == "done" || self.talk_turns.row_count() == 0 {
+            return self.talk_close(ui);
+        }
+        if matches!(phase.as_str(), "listening" | "transcribing") {
+            // A late transcript is ignored once the mode moves on.
+            *self.mode.borrow_mut() = Mode::Idle;
+        }
+        t.set_draft("".into());
+        self.talk_settle(ui, "CANCELLED");
+    }
+
+    fn talk_close(&self, ui: &AppWindow) {
+        let t = ui.global::<Talk>();
+        if !t.get_open() {
+            return;
+        }
+        let hearing = matches!(
+            &*self.mode.borrow(),
+            Mode::WakeCapture { .. } | Mode::Transcribing { wake: true, .. }
+        );
+        if hearing {
+            *self.mode.borrow_mut() = Mode::Idle;
+        }
+        self.stop_speaking();
+        self.send_at.set(None);
+        self.close_at.set(None);
+        self.talk_pending.set(false);
+        self.talk_turns.set_vec(Vec::new());
+        self.talk_kinds.borrow_mut().clear();
+        t.set_open(false);
+        t.set_draft("".into());
+        self.talk_phase(ui, "done", "");
+        // Nothing is kept: this also stops a reply still arriving.
+        ui.global::<Dash>().invoke_answer_close();
     }
 
     // -----------------------------------------------------------------------

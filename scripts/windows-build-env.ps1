@@ -35,4 +35,11 @@ if (-not $llvm) { throw "libclang not found. Install LLVM with: winget install L
 
 $env:PATH = "$env:PATH;$cmake;$llvm"
 $env:LIBCLANG_PATH = $llvm
+
+# The cmake crate gives whisper.cpp release flags with no optimisation level for
+# MSVC, which leaves speech-to-text about 10x slower. whisper-rs-sys forwards
+# CMAKE_* variables to CMake, and the cmake crate keeps flags that are already set.
+# After changing these, run: cargo clean -p whisper-rs-sys (and with --release)
+$env:CMAKE_C_FLAGS_RELEASE = "/O2 /Ob2 /DNDEBUG"
+$env:CMAKE_CXX_FLAGS_RELEASE = "/O2 /Ob2 /DNDEBUG"
 Write-Host "Build environment ready (MSVC: $vs; CMake: $cmake; LLVM: $llvm)"

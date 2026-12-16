@@ -651,6 +651,8 @@ component CommandBar inherits Rectangle {
         }
         Rectangle {
             horizontal-stretch: 1;
+            // The hint must never run under the result or the buttons.
+            clip: true;
             input := TextInput {
                 width: parent.width;
                 height: parent.height;
@@ -666,9 +668,12 @@ component CommandBar inherits Rectangle {
                 edited => { Dash.activity(); }
             }
             Text {
-                visible: input.text == "";
+                // Hidden while a result shows: there's no room for both.
+                visible: input.text == "" && Dash.result == "";
                 x: 0;
+                width: parent.width;
                 height: parent.height;
+                overflow: elide;
                 text: Theme.deck
                     ? "TIMER 20M · ALARM 7AM · OR ASK ANYTHING"
                     : "TIMER 20M · ALARM 7AM WEEKDAYS · OR ASK ANYTHING";
