@@ -25,6 +25,25 @@ pub const DEFAULT_BASE: &str = "https://generativelanguage.googleapis.com/v1beta
 pub const DEFAULT_MODEL: &str = "gemini-4-hydrogen";
 const MAX_TOKENS: u32 = 32_000;
 const THINKING_LEVEL: &str = "LOW";
+/// Waits before each retry when Gemini is busy or rate-limited.
+#[cfg(not(test))]
+const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+#[cfg(test)]
+const RETRY_AFTER: [Duration; 2] = [Duration::from_millis(10), Duration::from_millis(10)];
+
+/// Plain words for "busy" and "rate-limited", which still fail after the retries.
+fn busy_notice(status: u16) -> Option<&'static str> {
+    match status {
+        503 => {
+            Some("Gemini is busy right now (Google reports high demand). Try again in a minute.")
+        }
+        429 => Some(
+            "Gemini's request limit was reached for now. Try again in a minute; \
+             free keys also have a daily limit.",
+        ),
+        _ => None,
+    }
+}
 
 pub struct Gemini {
     /// Includes `/v1beta`, no trailing slash.
@@ -374,16 +393,33 @@ impl Provider for Gemini {
         tools: &[ToolSpec],
     ) -> anyhow::Result<ChunkStream> {
         let model = model.trim_start_matches("models/");
-        let resp = self
-            .request(
-                reqwest::Method::POST,
-                &format!("/models/{model}:streamGenerateContent?alt=sse"),
-            )
-            .json(&request_body(model, messages, tools))
-            .send()
-            .await
-            .with_context(|| format!("can't reach {}", self.base))?;
-        Ok(sse_stream(check_resp(resp).await?))
+        let body = request_body(model, messages, tools);
+        // Busy (503) and rate-limited (429) replies are usually brief: try again
+        // a couple of times before giving up.
+        let mut waits = RETRY_AFTER.iter();
+        loop {
+            let resp = self
+                .request(
+                    reqwest::Method::POST,
+                    &format!("/models/{model}:streamGenerateContent?alt=sse"),
+                )
+                .json(&body)
+                .send()
+                .await
+                .with_context(|| format!("can't reach {}", self.base))?;
+            let status = resp.status().as_u16();
+            if matches!(status, 429 | 503) {
+                if let Some(wait) = waits.next() {
+                    tracing::info!("Gemini answered {status}; trying again in {wait:?}");
+                    tokio::time::sleep(*wait).await;
+                    continue;
+                }
+            }
+            return match check_resp(resp).await {
+                Ok(resp) => Ok(sse_stream(resp)),
+                Err(e) => Err(busy_notice(status).map_or(e, anyhow::Error::msg)),
+            };
+        }
     }
 
     async fn test(&self) -> anyhow::Result<()> {
@@ -421,6 +457,91 @@ impl Provider for Gemini {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A local server that answers each request with the next canned response.
+    async fn serve(responses: Vec<(u16, String)>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            for (status, body) in responses {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                // Read the headers and the JSON body before answering.
+                let mut req = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    req.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&req);
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let len = text
+                            .lines()
+                            .find_map(|l| {
+                                l.to_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if req.len() >= end + 4 + len {
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let kind = if status == 200 {
+                    "text/event-stream"
+                } else {
+                    "application/json"
+                };
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                sock.write_all(head.as_bytes()).await.unwrap();
+                sock.write_all(body.as_bytes()).await.unwrap();
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    fn busy() -> (u16, String) {
+        (
+            503,
+            json!({"error":{"code":503,"message":"high demand","status":"UNAVAILABLE"}})
+                .to_string(),
+        )
+    }
+
+    #[tokio::test]
+    async fn busy_replies_are_retried() {
+        use futures::StreamExt;
+        let reply = json!({"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"STOP"}]});
+        let base = serve(vec![busy(), busy(), (200, format!("data: {reply}\n\n"))]).await;
+        let g = Gemini::with_base(&base, "k").unwrap();
+        let stream = g
+            .chat("gemini-x", &[Message::user("hello")], &[])
+            .await
+            .unwrap();
+        let chunks: Vec<_> = stream.collect().await;
+        assert!(
+            matches!(&chunks[0], Ok(Chunk::Text(t)) if t == "hi"),
+            "{chunks:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn still_busy_says_so_plainly() {
+        let base = serve(vec![busy(), busy(), busy()]).await;
+        let g = Gemini::with_base(&base, "k").unwrap();
+        let err = g
+            .chat("gemini-x", &[Message::user("hello")], &[])
+            .await
+            .err()
+            .unwrap();
+        assert!(err.to_string().starts_with("Gemini is busy"), "{err}");
+    }
 
     fn feed_all(events: &[Value]) -> Vec<Chunk> {
         let mut acc = Accum::default();
