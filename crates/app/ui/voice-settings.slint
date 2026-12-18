@@ -63,17 +63,24 @@ export component VoiceSettings inherits Rectangle {
 
         Row {
             label: "MICROPHONE";
-            TextButton {
-                text: "SYSTEM DEFAULT";
-                primary: Voice.pick-mic == "";
-                clicked => { Voice.pick-mic = ""; root.edited(); }
+            mics-fl := Flickable {
+                horizontal-stretch: 1;
+                height: mics-row.preferred-height;
+                content-width: mics-row.preferred-width;
+                mics-row := HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    TextButton {
+                        text: "SYSTEM DEFAULT";
+                        primary: Voice.pick-mic == "";
+                        clicked => { Voice.pick-mic = ""; root.edited(); }
+                    }
+                    for m in Voice.mics: TextButton {
+                        text: m.name;
+                        primary: Voice.pick-mic == m.id;
+                        clicked => { Voice.pick-mic = m.id; root.edited(); }
+                    }
+                }
             }
-            for m in Voice.mics: TextButton {
-                text: m.name;
-                primary: Voice.pick-mic == m.id;
-                clicked => { Voice.pick-mic = m.id; root.edited(); }
-            }
-            Rectangle { horizontal-stretch: 1; }
         }
         Row {
             label: "";
@@ -153,17 +160,24 @@ export component VoiceSettings inherits Rectangle {
         }
         Row {
             label: "VOICE";
-            TextButton {
-                text: "SYSTEM DEFAULT";
-                primary: Voice.pick-voice == "";
-                clicked => { Voice.pick-voice = ""; root.edited(); }
+            voices-fl := Flickable {
+                horizontal-stretch: 1;
+                height: voices-row.preferred-height;
+                content-width: voices-row.preferred-width;
+                voices-row := HorizontalLayout {
+                    spacing: 12 * Theme.u;
+                    TextButton {
+                        text: "SYSTEM DEFAULT";
+                        primary: Voice.pick-voice == "";
+                        clicked => { Voice.pick-voice = ""; root.edited(); }
+                    }
+                    for v in Voice.voices: TextButton {
+                        text: v.name;
+                        primary: Voice.pick-voice == v.id;
+                        clicked => { Voice.pick-voice = v.id; root.edited(); }
+                    }
+                }
             }
-            for v in Voice.voices: TextButton {
-                text: v.name;
-                primary: Voice.pick-voice == v.id;
-                clicked => { Voice.pick-voice = v.id; root.edited(); }
-            }
-            Rectangle { horizontal-stretch: 1; }
         }
         Row {
             label: "SPEED";

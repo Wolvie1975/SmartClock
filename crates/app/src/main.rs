@@ -683,4 +683,54 @@ mod tests {
         store.set_setting("clock_face", "spoken").unwrap();
         assert_eq!(load_clock_face(&store).unwrap(), "spoken");
     }
+
+    #[test]
+    fn repro_blank_settings() {
+        use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+        use slint::platform::Platform;
+        use std::rc::Rc;
+
+        struct TestPlatform(Rc<MinimalSoftwareWindow>);
+        impl Platform for TestPlatform {
+            fn create_window_adapter(
+                &self,
+            ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        window.set_size(slint::PhysicalSize::new(1920, 1080));
+        let _ = slint::platform::set_platform(Box::new(TestPlatform(window.clone())));
+
+        let ui = AppWindow::new().unwrap();
+        let store = Rc::new(Store::open_in_memory().unwrap());
+        let _voice = voice_ui::VoiceController::install(&ui, store).unwrap();
+        ui.global::<Theme>().set_deck(false);
+        ui.invoke_update_unit();
+
+        let mut buf = vec![slint::Rgb8Pixel::default(); 1920 * 1080];
+        slint::platform::update_timers_and_animations();
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut buf, 1920);
+        });
+
+        window.set_size(slint::PhysicalSize::new(1920, 948));
+        slint::platform::update_timers_and_animations();
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut buf, 1920);
+        });
+
+        ui.set_screen(Screen::Settings);
+        slint::platform::update_timers_and_animations();
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut buf[..1920 * 948], 1920);
+        });
+
+        use slint::Model;
+        let bg = buf[1920 * 100];
+        let diff_below = buf[1920 * 180..1920 * 948].iter().filter(|p| **p != bg).count();
+        assert!(ui.global::<Voice>().get_voices().row_count() <= 8);
+        assert!(diff_below > 1000, "settings below heading is blank! diff_below={diff_below}");
+    }
 }

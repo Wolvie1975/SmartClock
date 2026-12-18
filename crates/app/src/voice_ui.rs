@@ -213,14 +213,8 @@ impl VoiceController {
         // The system voice, for spoken replies and the Settings voice list.
         match Speaker::new() {
             Ok(s) => {
-                let voices: Vec<VoiceOption> = s
-                    .voices()
-                    .into_iter()
-                    .map(|i| VoiceOption {
-                        id: i.id.into(),
-                        name: i.name.to_uppercase().into(),
-                    })
-                    .collect();
+                let picked = v.get_pick_voice();
+                let voices = curate_voices(s.voices(), picked.as_str());
                 v.set_voices(ModelRc::new(VecModel::from(voices)));
                 *this.speaker.borrow_mut() = Some(s);
             }
@@ -1433,9 +1427,89 @@ fn ensure<'a>(
     Ok(&slot.as_ref().expect("loaded").2)
 }
 
+const MAX_DISPLAY_VOICES: usize = 8;
+
+/// Keep the Settings voice row fast and readable when speech-dispatcher exposes thousands of
+/// espeak-ng language+variant entries.
+fn curate_voices(all: Vec<voice::speak::VoiceInfo>, picked_id: &str) -> Vec<VoiceOption> {
+    let to_opt = |v: &voice::speak::VoiceInfo| VoiceOption {
+        id: v.id.clone().into(),
+        name: v.name.to_uppercase().into(),
+    };
+    if all.len() <= MAX_DISPLAY_VOICES {
+        return all.iter().map(to_opt).collect();
+    }
+
+    let picked = (!picked_id.is_empty())
+        .then(|| all.iter().find(|v| v.id == picked_id))
+        .flatten();
+
+    let english: Vec<_> = all
+        .iter()
+        .filter(|v| v.language.to_ascii_lowercase().starts_with("en"))
+        .collect();
+    let lang_pool: Vec<_> = if english.is_empty() {
+        all.iter().collect()
+    } else {
+        english
+    };
+
+    let base: Vec<_> = lang_pool
+        .iter()
+        .copied()
+        .filter(|v| !v.id.contains('+') && !v.name.contains('+'))
+        .collect();
+    let pool = if base.is_empty() { lang_pool } else { base };
+
+    let mut out = Vec::with_capacity(MAX_DISPLAY_VOICES);
+    let mut seen = std::collections::HashSet::new();
+    if let Some(p) = picked {
+        seen.insert(p.name.to_uppercase());
+        out.push(to_opt(p));
+    }
+    for v in pool {
+        if out.len() >= MAX_DISPLAY_VOICES {
+            break;
+        }
+        let upper = v.name.to_uppercase();
+        if seen.insert(upper) {
+            out.push(to_opt(v));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn curates_large_voice_lists() {
+        let mut all = Vec::new();
+        for i in 0..50 {
+            all.push(voice::speak::VoiceInfo {
+                id: format!("af+{i}"),
+                name: format!("Afrikaans+{i}"),
+                language: "af".into(),
+            });
+        }
+        for (id, name) in [
+            ("en-us", "English (America)"),
+            ("en-us+Alex", "English (America)+Alex"),
+            ("en-gb", "English (Great Britain)"),
+        ] {
+            all.push(voice::speak::VoiceInfo {
+                id: id.into(),
+                name: name.into(),
+                language: "en".into(),
+            });
+        }
+        let curated = curate_voices(all, "en-us+Alex");
+        assert!(curated.len() <= MAX_DISPLAY_VOICES);
+        assert_eq!(curated[0].id.as_str(), "en-us+Alex");
+        assert!(curated.iter().any(|v| v.id.as_str() == "en-us"));
+        assert!(curated.iter().any(|v| v.id.as_str() == "en-gb"));
+    }
 
     #[test]
     fn summaries_read_in_lowercase() {
