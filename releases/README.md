@@ -1,8 +1,10 @@
-# Smart Clock RPM Releases
+# Smart Clock Releases
 
-This directory holds `.rpm` packages for installing **Smart Clock** on Fedora (and compatible RPM-based Linux distributions) without needing to install Rust or build from source on the target machine.
+This directory holds prebuilt packages for installing **Smart Clock** on Fedora (`.rpm`), CachyOS / Arch Linux (`.pkg.tar.zst`), and Windows (`-setup.exe`) without needing to install Rust or build from source on the target machine.
 
-## Install
+## Fedora (`.rpm`)
+
+### Install
 
 From this directory (or passing the path to the `.rpm` file):
 
@@ -43,6 +45,37 @@ Uninstalling the RPM removes the binary, desktop entry, and icon. Your user data
 
 ```bash
 rm -rf ~/.local/share/smart-clock/
+```
+
+## CachyOS / Arch Linux (`.pkg.tar.zst`)
+
+### Install or upgrade
+
+From this directory (or passing the path to the `.pkg.tar.zst` file):
+
+```bash
+sudo pacman -U ./smart-clock-*.pkg.tar.zst
+```
+
+Using `pacman -U` installs any required runtime libraries (`alsa-lib`, `fontconfig`, `freetype2`, `libspeechd`, `libxkbcommon`, `libxkbcommon-x11`, `wayland`, etc.) and updates the desktop entry and icon caches via pacman hooks.
+
+- Optional runtime packages: `speech-dispatcher` (spoken replies), `pipewire-alsa` (PipeWire audio), `gnome-keyring` or another Secret Service keyring (API keys and tokens), `xdg-utils` (Google Tasks sign-in), and `ollama` (local AI).
+- Google Calendar uses GNOME Online Accounts (`org.gnome.OnlineAccounts`), so it is only available on GNOME desktops. Google Tasks works on any desktop via browser OAuth.
+
+### Uninstall
+
+```bash
+sudo pacman -R smart-clock
+```
+
+Your user data in `~/.local/share/smart-clock/` is preserved.
+
+### Building a new CachyOS / Arch package
+
+From the repository root (requires `base-devel`, `rust`, `cmake`, `clang`, and the runtime libraries):
+
+```bash
+./scripts/build-arch-pkg.sh
 ```
 
 ## Windows

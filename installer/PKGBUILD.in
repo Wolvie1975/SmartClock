@@ -1,0 +1,39 @@
+# Maintainer: Smart Clock contributors
+# Template used by scripts/build-arch-pkg.sh to package a prebuilt release binary
+# into releases/smart-clock-<version>-1-x86_64.pkg.tar.zst for CachyOS / Arch Linux.
+
+pkgname=smart-clock
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Full-screen smart clock with timers, reminders, day countdowns, weather, and an AI assistant"
+arch=('x86_64')
+url="https://github.com/Wolvie1975/SmartClock"
+license=('MIT')
+depends=(
+    'alsa-lib'
+    'fontconfig'
+    'freetype2'
+    'gcc-libs'
+    'glibc'
+    'hicolor-icon-theme'
+    'libglvnd'
+    'libspeechd'
+    'libxcb'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'wayland'
+)
+optdepends=(
+    'pipewire-alsa: audio playback through PipeWire'
+    'speech-dispatcher: spoken voice replies'
+    'gnome-keyring: storing API keys and tokens via Secret Service'
+    'xdg-utils: opening a browser for Google Tasks sign-in'
+    'ollama: local AI assistant'
+)
+options=('!debug' '!lto')
+
+package() {
+    install -Dm755 "$startdir/smart-clock" "$pkgdir/usr/bin/smart-clock"
+    install -Dm644 "$startdir/smart-clock.desktop" "$pkgdir/usr/share/applications/smart-clock.desktop"
+    install -Dm644 "$startdir/smart-clock.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/smart-clock.svg"
+}
